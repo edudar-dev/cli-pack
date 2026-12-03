@@ -290,7 +290,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.from_release,
                 dry_run=args.dry_run,
             )
-        except (ConfigError, ReleaseError, HomebrewError, OSError) as exc:
+        except (ConfigError, ReleaseError, CompatibilityError, HomebrewError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         if formula_rel is not None:
@@ -341,7 +341,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 extra_binaries=extras,
                 docs_dir=config_path.parent,
             )
-        except (ConfigError, SmokeError, NpmError, PypiError, OSError) as exc:
+        except (
+            ConfigError,
+            SmokeError,
+            BinaryInspectionError,
+            CompatibilityError,
+            NpmError,
+            PypiError,
+            OSError,
+        ) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         print("Smoke tests passed: " + ", ".join(ran))

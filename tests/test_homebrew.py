@@ -96,9 +96,15 @@ class HomebrewTests(unittest.TestCase):
 
     def test_publish_homebrew_dry_run_uses_release_checksums(self) -> None:
         config = parse_config_text(SIDECAR_BREW_TOML)
-        with mock.patch(
-            "cli_pack.channels.homebrew.download_release_checksums",
-            return_value=SAMPLE_SUMS,
+        with (
+            mock.patch(
+                "cli_pack.channels.homebrew.download_release_checksums",
+                return_value=SAMPLE_SUMS,
+            ),
+            mock.patch(
+                "cli_pack.channels.homebrew.download_release_meta",
+                return_value=None,
+            ),
         ):
             result = publish_homebrew(config, "v0.4.1", dry_run=True)
         self.assertIsNone(result)
@@ -121,6 +127,10 @@ class HomebrewTests(unittest.TestCase):
             mock.patch(
                 "cli_pack.channels.homebrew.download_release_checksums",
                 return_value=SAMPLE_SUMS,
+            ),
+            mock.patch(
+                "cli_pack.channels.homebrew.download_release_meta",
+                return_value=None,
             ),
             mock.patch("cli_pack.channels.homebrew.subprocess.run", side_effect=fake_run),
         ):

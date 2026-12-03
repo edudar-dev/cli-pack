@@ -8,11 +8,16 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
+from cli_pack.binary import BinaryInspectionError
+from cli_pack.channels.homebrew import HomebrewError, publish_homebrew, render_formula
 from cli_pack.channels.npm import render_npm_launcher, stage_npm_packages
 from cli_pack.channels.pypi import build_wheel, resolve_pypi_platform_tag
-from cli_pack.compat import ResolvedTargetCompat
+from cli_pack.cli import main as cli_main
+from cli_pack.compat import CompatibilityError, ReleaseMeta, ResolvedTargetCompat
 from cli_pack.config import parse_config_text
+from cli_pack.smoke import SmokeError, run_smoke_tests
 
 
 def _pack_macho_version(major: int, minor: int, patch: int = 0) -> int:
@@ -432,6 +437,323 @@ class NpmCompatAndLauncherTests(unittest.TestCase):
             )
             self.assertNotEqual(res_ok_glibc.returncode, 0)
             self.assertIn("Failed to locate platform package", res_ok_glibc.stderr)
+
+
+_BREW_SUMS = {
+    "demo-v1.0.0-macos-arm64.tar.gz": "a" * 64,
+    "demo-v1.0.0-macos-x64.tar.gz": "b" * 64,
+    "demo-v1.0.0-linux-arm64.tar.gz": "c" * 64,
+    "demo-v1.0.0-linux-x64.tar.gz": "d" * 64,
+}
+
+
+def _brew_config(targets: list[str], extra_toml: str = "") -> object:
+    targets_literal = ", ".join(f'"{t}"' for t in targets)
+    return parse_config_text(
+        f"""
+schema = 1
+
+[package]
+name = "demo"
+repo = "edudar/demo"
+description = "Demo"
+homepage = "https://demo.edudar.dev"
+license = "MIT"
+targets = [{targets_literal}]
+
+[homebrew]
+{extra_toml}
+"""
+    )
+
+
+class HomebrewFormulaGuardTests(unittest.TestCase):
+    def test_macos_only_with_and_without_min_macos(self) -> None:
+        cfg = _brew_config(["macos-arm64", "macos-x64"])
+
+        no_min = render_formula(cfg, "v1.0.0", _BREW_SUMS)  # type: ignore[arg-type]
+        self.assertIn("  depends_on :macos\n", no_min)
+        self.assertNotIn("depends_on arch:", no_min)
+        self.assertNotIn("on_linux do", no_min)
+
+        uniform_min = render_formula(
+            cfg,  # type: ignore[arg-type]
+            "v1.0.0",
+            _BREW_SUMS,
+            compat_by_target={
+                "macos-arm64": ResolvedTargetCompat(min_macos=(12, 0)),
+                "macos-x64": ResolvedTargetCompat(min_macos=(12, 0)),
+            },
+        )
+        self.assertIn("  depends_on macos: :monterey\n", uniform_min)
+        self.assertNotIn("  depends_on :macos\n", uniform_min)
+
+    def test_macos_and_linux_uniform_min_macos_inside_on_macos(self) -> None:
+        cfg = _brew_config(["macos-arm64", "macos-x64", "linux-arm64", "linux-x64"])
+        formula = render_formula(
+            cfg,  # type: ignore[arg-type]
+            "v1.0.0",
+            _BREW_SUMS,
+            compat_by_target={
+                "macos-arm64": ResolvedTargetCompat(min_macos=(14, 0)),
+                "macos-x64": ResolvedTargetCompat(min_macos=(14, 0)),
+            },
+        )
+        self.assertIn("  on_macos do\n    depends_on macos: :sonoma\n", formula)
+        self.assertNotIn("\n  depends_on macos:", formula)
+        self.assertNotIn("depends_on :linux", formula)
+
+    def test_different_min_macos_between_arm64_and_x64(self) -> None:
+        compat = {
+            "macos-arm64": ResolvedTargetCompat(min_macos=(12, 0)),
+            "macos-x64": ResolvedTargetCompat(min_macos=(13, 0)),
+        }
+
+        macos_only_cfg = _brew_config(["macos-arm64", "macos-x64"])
+        macos_only = render_formula(
+            macos_only_cfg, "v1.0.0", _BREW_SUMS, compat_by_target=compat  # type: ignore[arg-type]
+        )
+        self.assertIn("  depends_on :macos\n", macos_only)
+        self.assertIn("    on_arm do\n      depends_on macos: :monterey\n", macos_only)
+        self.assertIn("    on_intel do\n      depends_on macos: :ventura\n", macos_only)
+
+        both_os_cfg = _brew_config(["macos-arm64", "macos-x64", "linux-arm64", "linux-x64"])
+        both_os = render_formula(
+            both_os_cfg, "v1.0.0", _BREW_SUMS, compat_by_target=compat  # type: ignore[arg-type]
+        )
+        self.assertNotIn("  depends_on :macos\n", both_os)
+        self.assertIn("    on_arm do\n      depends_on macos: :monterey\n", both_os)
+        self.assertIn("    on_intel do\n      depends_on macos: :ventura\n", both_os)
+
+    def test_linux_only_and_arch_guards(self) -> None:
+        linux_only_cfg = _brew_config(["linux-arm64", "linux-x64"])
+        linux_only = render_formula(linux_only_cfg, "v1.0.0", _BREW_SUMS)  # type: ignore[arg-type]
+        self.assertIn("  depends_on :linux\n", linux_only)
+        self.assertNotIn("on_macos do", linux_only)
+        self.assertNotIn("depends_on arch:", linux_only)
+
+        arm_only_cfg = _brew_config(["macos-arm64", "linux-arm64"])
+        arm_only = render_formula(arm_only_cfg, "v1.0.0", _BREW_SUMS)  # type: ignore[arg-type]
+        self.assertIn("  depends_on arch: :arm64\n", arm_only)
+        self.assertNotIn("    depends_on arch:", arm_only)
+
+        x64_only_cfg = _brew_config(["macos-x64"])
+        x64_only = render_formula(x64_only_cfg, "v1.0.0", _BREW_SUMS)  # type: ignore[arg-type]
+        self.assertIn("  depends_on :macos\n  depends_on arch: :x86_64\n", x64_only)
+
+        mixed_cfg = _brew_config(["macos-arm64", "linux-arm64", "linux-x64"])
+        mixed = render_formula(mixed_cfg, "v1.0.0", _BREW_SUMS)  # type: ignore[arg-type]
+        self.assertNotIn("\n  depends_on arch:", mixed)
+        self.assertIn("  on_macos do\n    depends_on arch: :arm64\n", mixed)
+        self.assertNotIn("  on_linux do\n    depends_on arch:", mixed)
+
+    def test_unknown_macos_codename_raises(self) -> None:
+        cfg = _brew_config(["macos-arm64"])
+        with self.assertRaises(HomebrewError) as ctx:
+            render_formula(
+                cfg,  # type: ignore[arg-type]
+                "v1.0.0",
+                _BREW_SUMS,
+                compat_by_target={"macos-arm64": ResolvedTargetCompat(min_macos=(99, 0))},
+            )
+        self.assertIn("MACOS_CODENAMES", str(ctx.exception))
+
+    def test_publish_homebrew_uses_release_meta_and_falls_back_to_config(self) -> None:
+        cfg = _brew_config(
+            ["macos-arm64", "macos-x64", "linux-x64"],
+            extra_toml='[platform.macos]\nmin_version = "12"\n',
+        )
+        meta = ReleaseMeta(
+            schema=1,
+            version="1.0.0",
+            targets={
+                "macos-arm64": ResolvedTargetCompat(min_macos=(14, 0)),
+                "macos-x64": ResolvedTargetCompat(min_macos=(14, 0)),
+                "linux-x64": ResolvedTargetCompat(linux_abi="glibc"),
+            },
+        )
+        with (
+            mock.patch(
+                "cli_pack.channels.homebrew.download_release_checksums",
+                return_value=_BREW_SUMS,
+            ),
+            mock.patch(
+                "cli_pack.channels.homebrew.download_release_meta",
+                return_value=meta,
+            ),
+            mock.patch("builtins.print") as print_mock,
+        ):
+            publish_homebrew(cfg, "v1.0.0", dry_run=True)  # type: ignore[arg-type]
+        printed_formula = print_mock.call_args_list[1].args[0]
+        self.assertIn("depends_on macos: :sonoma", printed_formula)
+
+        with (
+            mock.patch(
+                "cli_pack.channels.homebrew.download_release_checksums",
+                return_value=_BREW_SUMS,
+            ),
+            mock.patch(
+                "cli_pack.channels.homebrew.download_release_meta",
+                return_value=None,
+            ),
+            mock.patch("builtins.print") as print_mock,
+        ):
+            publish_homebrew(cfg, "v1.0.0", dry_run=True)  # type: ignore[arg-type]
+        fallback_formula = print_mock.call_args_list[1].args[0]
+        self.assertIn("depends_on macos: :monterey", fallback_formula)
+
+
+class SmokeTestGuardrailTests(unittest.TestCase):
+    def test_run_smoke_tests_rejects_host_not_in_targets(self) -> None:
+        cfg = parse_config_text(
+            """
+schema = 1
+
+[package]
+name = "demo"
+repo = "edudar/demo"
+description = "Demo"
+homepage = "https://demo.edudar.dev"
+license = "MIT"
+targets = ["linux-x64"]
+"""
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_path = Path(tmp) / "demo"
+            bin_path.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+            with (
+                mock.patch("cli_pack.smoke.detect_host_target", return_value="macos-arm64"),
+                self.assertRaises(SmokeError) as ctx,
+            ):
+                run_smoke_tests(cfg, bin_path)
+            self.assertIn("macos-arm64", str(ctx.exception))
+            self.assertIn("package.targets", str(ctx.exception))
+
+    def test_run_smoke_tests_enforces_guardrail_and_arch_mismatch(self) -> None:
+        cfg = parse_config_text(
+            """
+schema = 1
+
+[package]
+name = "demo"
+repo = "edudar/demo"
+description = "Demo"
+homepage = "https://demo.edudar.dev"
+license = "MIT"
+targets = ["macos-arm64"]
+
+[platform.macos]
+min_version = "12"
+"""
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            too_new_mac = root / "demo-15"
+            too_new_mac.write_bytes(_build_macho_64(0x0100000C, (15, 0, 0)))
+            with (
+                mock.patch("cli_pack.smoke.detect_host_target", return_value="macos-arm64"),
+                self.assertRaises(CompatibilityError),
+            ):
+                run_smoke_tests(cfg, too_new_mac)
+
+            wrong_arch_mac = root / "demo-x64"
+            wrong_arch_mac.write_bytes(_build_macho_64(0x01000007, (12, 0, 0)))
+            with (
+                mock.patch("cli_pack.smoke.detect_host_target", return_value="macos-arm64"),
+                self.assertRaises(BinaryInspectionError),
+            ):
+                run_smoke_tests(cfg, wrong_arch_mac)
+
+            manifest = root / "packaging.toml"
+            manifest.write_text(
+                """
+schema = 1
+
+[package]
+name = "demo"
+repo = "edudar/demo"
+description = "Demo"
+homepage = "https://demo.edudar.dev"
+license = "MIT"
+targets = ["macos-arm64"]
+
+[platform.macos]
+min_version = "12"
+""",
+                encoding="utf-8",
+            )
+            with mock.patch("cli_pack.smoke.detect_host_target", return_value="macos-arm64"):
+                rc = cli_main(["-c", str(manifest), "smoke-test", "--binary", str(too_new_mac)])
+            self.assertEqual(rc, 1)
+
+    def test_run_smoke_tests_passes_compat_and_skips_install_sh_for_windows_only(self) -> None:
+        cfg = parse_config_text(
+            """
+schema = 1
+
+[package]
+name = "demo"
+repo = "edudar/demo"
+description = "Demo"
+homepage = "https://demo.edudar.dev"
+license = "MIT"
+targets = ["windows-x64"]
+
+[npm]
+package = "@edudar.dev/demo"
+
+[pypi]
+name = "demo"
+
+[platform.windows]
+min_version = "10.0"
+"""
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_path = Path(tmp) / "demo.exe"
+            bin_path.write_bytes(b"MZstub")
+            with (
+                mock.patch("cli_pack.smoke.detect_host_target", return_value="windows-x64"),
+                mock.patch("cli_pack.smoke.smoke_test_npm") as npm_mock,
+                mock.patch("cli_pack.smoke.smoke_test_pypi") as pypi_mock,
+                mock.patch("cli_pack.smoke.smoke_test_install_sh") as install_mock,
+            ):
+                ran = run_smoke_tests(cfg, bin_path)
+
+            self.assertEqual(ran, ["npm", "pypi"])
+            install_mock.assert_not_called()
+            expected_compat = ResolvedTargetCompat(min_windows=(10, 0))
+            self.assertEqual(npm_mock.call_args.kwargs["compat"], expected_compat)
+            self.assertEqual(pypi_mock.call_args.kwargs["compat"], expected_compat)
+
+    def test_run_smoke_tests_passes_compat_to_install_sh_for_unix(self) -> None:
+        cfg = parse_config_text(
+            """
+schema = 1
+
+[package]
+name = "demo"
+repo = "edudar/demo"
+description = "Demo"
+homepage = "https://demo.edudar.dev"
+license = "MIT"
+targets = ["linux-x64"]
+"""
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_path = Path(tmp) / "demo"
+            bin_path.write_bytes(_build_glibc_elf64("GLIBC_2.35"))
+            with (
+                mock.patch("cli_pack.smoke.detect_host_target", return_value="linux-x64"),
+                mock.patch("cli_pack.smoke.smoke_test_install_sh") as install_mock,
+            ):
+                run_smoke_tests(cfg, bin_path)
+
+            install_mock.assert_called_once()
+            self.assertEqual(
+                install_mock.call_args.kwargs["compat"],
+                ResolvedTargetCompat(linux_abi="glibc", min_glibc=(2, 35)),
+            )
 
 
 if __name__ == "__main__":

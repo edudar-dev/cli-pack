@@ -13,12 +13,14 @@ import zipfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from cli_pack.binary import inspect_target_binaries
 from cli_pack.channels.installers import render_install_sh, resolve_env_prefix
 from cli_pack.channels.npm import NPM_PLATFORMS, stage_npm_packages
 from cli_pack.channels.pypi import build_wheel
+from cli_pack.compat import ResolvedTargetCompat, resolve_target_compat
 from cli_pack.config import PackConfig
 from cli_pack.release import write_sha256sums
-from cli_pack.targets import get_target_spec
+from cli_pack.targets import get_target_spec, has_unix_targets
 
 SMOKE_VERSION = "0.0.0-smoke"
 
@@ -84,6 +86,7 @@ def smoke_test_npm(
     binaries: dict[str, Path],
     *,
     docs_dir: Path | None = None,
+    compat: ResolvedTargetCompat | None = None,
 ) -> None:
     """Stage npm packages for host target and execute the Node launcher."""
     if config.npm is None:
@@ -99,6 +102,7 @@ def smoke_test_npm(
             {target: binaries},
             staged_dir,
             docs_dir=docs_dir,
+            compat_by_target={target: compat} if compat is not None else None,
         )
         plat = NPM_PLATFORMS[target]
         plat_pkg_name = f"{config.npm.package}-{plat.pkg_suffix}"
@@ -138,6 +142,7 @@ def smoke_test_pypi(
     binaries: dict[str, Path],
     *,
     docs_dir: Path | None = None,
+    compat: ResolvedTargetCompat | None = None,
 ) -> None:
     """Build host wheel, verify RECORD/metadata, and run extracted script."""
     if config.pypi is None:
@@ -153,6 +158,7 @@ def smoke_test_pypi(
             binaries,
             tmp_dir / "wheels",
             docs_dir=docs_dir,
+            compat=compat,
         )
         extract_dir = tmp_dir / "extract"
         with zipfile.ZipFile(wheel_path, "r") as zf:
@@ -175,6 +181,8 @@ def smoke_test_install_sh(
     config: PackConfig,
     target: str,
     binaries: dict[str, Path],
+    *,
+    compat: ResolvedTargetCompat | None = None,
 ) -> None:
     """Create a synthetic release tarball locally and run install.sh against it."""
     if os.name == "nt":
@@ -199,7 +207,11 @@ def smoke_test_install_sh(
 
         write_sha256sums(serve_dir, {target: archive_path})
         install_sh_path = serve_dir / "install.sh"
-        install_sh_path.write_text(render_install_sh(config, f"v{SMOKE_VERSION}"), encoding="utf-8")
+        compat_by_target = {target: compat} if compat is not None else None
+        install_sh_path.write_text(
+            render_install_sh(config, f"v{SMOKE_VERSION}", compat_by_target=compat_by_target),
+            encoding="utf-8",
+        )
         install_sh_path.chmod(0o755)
 
         install_dir = tmp_dir / "bin"
@@ -231,6 +243,10 @@ def run_smoke_tests(
         raise SmokeError(f"binary not found: {binary_path}")
 
     target = detect_host_target()
+    if target not in config.package.targets:
+        supported = ", ".join(config.package.targets)
+        raise SmokeError(f"host target {target!r} is not in package.targets ({supported})")
+
     binaries: dict[str, Path] = {config.package.binary: binary_path}
     provided_extras = extra_binaries or {}
     for extra in config.package.extra_binaries:
@@ -240,14 +256,19 @@ def run_smoke_tests(
             )
         binaries[extra] = provided_extras[extra]
 
+    spec = get_target_spec(target)
+    inspected = inspect_target_binaries(binaries, spec)
+    compat = resolve_target_compat(config, target, inspected)
+
     ran: list[str] = []
     if config.npm is not None:
-        smoke_test_npm(config, target, binaries, docs_dir=docs_dir)
+        smoke_test_npm(config, target, binaries, docs_dir=docs_dir, compat=compat)
         ran.append("npm")
     if config.pypi is not None:
-        smoke_test_pypi(config, target, binaries, docs_dir=docs_dir)
+        smoke_test_pypi(config, target, binaries, docs_dir=docs_dir, compat=compat)
         ran.append("pypi")
-    smoke_test_install_sh(config, target, binaries)
-    if os.name != "nt":
-        ran.append("install.sh")
+    if has_unix_targets(config.package.targets):
+        smoke_test_install_sh(config, target, binaries, compat=compat)
+        if os.name != "nt":
+            ran.append("install.sh")
     return ran
