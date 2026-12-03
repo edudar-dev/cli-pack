@@ -10,6 +10,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from cli_pack.binary import inspect_target_binaries
+from cli_pack.compat import ResolvedTargetCompat, resolve_target_compat
 from cli_pack.config import PackConfig
 from cli_pack.release import (
     download_release_assets,
@@ -26,6 +28,15 @@ PYPI_PLATFORM_TAGS: dict[str, str] = {
     "linux-arm64": "manylinux_2_17_aarch64.manylinux2014_aarch64",
     "windows-x64": "win_amd64",
     "windows-arm64": "win_arm64",
+}
+
+_MACOS_PYPI_ARCH: dict[str, str] = {
+    "arm64": "arm64",
+    "x64": "x86_64",
+}
+_LINUX_PYPI_ARCH: dict[str, str] = {
+    "x64": "x86_64",
+    "arm64": "aarch64",
 }
 
 _DIST_NORM_RE = re.compile(r"[-_.]+")
@@ -98,6 +109,38 @@ def _render_metadata(
     return ("\n".join(lines) + "\n" + body).encode("utf-8")
 
 
+def resolve_pypi_platform_tag(target: str, compat: ResolvedTargetCompat) -> str:
+    """Compute the PEP 425 wheel platform tag for target from resolved compatibility."""
+    default_tag = PYPI_PLATFORM_TAGS.get(target)
+    if default_tag is None:
+        raise PypiError(f"no PyPI platform tag defined for target {target!r}")
+
+    spec = get_target_spec(target)
+    if spec.os == "macos":
+        arch = _MACOS_PYPI_ARCH[spec.arch]
+        if compat.min_macos is None:
+            return default_tag
+        major, minor = compat.min_macos
+        if major >= 11:
+            return f"macosx_{major}_0_{arch}"
+        if major == 10:
+            return f"macosx_10_{minor}_{arch}"
+        return default_tag
+
+    if spec.os == "linux":
+        arch = _LINUX_PYPI_ARCH[spec.arch]
+        if compat.linux_abi == "static":
+            return f"manylinux_2_17_{arch}.manylinux2014_{arch}.musllinux_1_1_{arch}"
+        if compat.linux_abi == "musl":
+            return f"musllinux_1_2_{arch}"
+        if compat.min_glibc is None or compat.min_glibc <= (2, 17):
+            return f"manylinux_2_17_{arch}.manylinux2014_{arch}"
+        maj, min_ver = compat.min_glibc
+        return f"manylinux_{maj}_{min_ver}_{arch}"
+
+    return default_tag
+
+
 def build_wheel(
     config: PackConfig,
     target: str,
@@ -106,16 +149,26 @@ def build_wheel(
     out_dir: Path,
     *,
     docs_dir: Path | None = None,
+    compat: ResolvedTargetCompat | None = None,
 ) -> Path:
     """Build a PEP 427 non-purelib wheel for a single target platform."""
     if config.pypi is None:
         raise PypiError("[pypi] is not enabled in packaging.toml")
 
-    plat_tag = PYPI_PLATFORM_TAGS.get(target)
-    if plat_tag is None:
+    if target not in PYPI_PLATFORM_TAGS:
         raise PypiError(f"no PyPI platform tag defined for target {target!r}")
 
     spec = get_target_spec(target)
+    expected_binaries = (config.package.binary, *config.package.extra_binaries)
+    for bin_name in expected_binaries:
+        if bin_name not in binaries or not binaries[bin_name].is_file():
+            raise PypiError(f"missing binary {bin_name!r} for target {target!r}")
+
+    if compat is None:
+        inspected = inspect_target_binaries(binaries, spec)
+        compat = resolve_target_compat(config, target, inspected)
+
+    plat_tag = resolve_pypi_platform_tag(target, compat)
     ver = normalize_version(version)
     dist = normalize_dist_name(config.pypi.name)
     wheel_name = f"{dist}-{ver}-py3-none-{plat_tag}.whl"
@@ -124,11 +177,6 @@ def build_wheel(
 
     dist_info = f"{dist}-{ver}.dist-info"
     data_scripts = f"{dist}-{ver}.data/scripts"
-
-    expected_binaries = (config.package.binary, *config.package.extra_binaries)
-    for bin_name in expected_binaries:
-        if bin_name not in binaries or not binaries[bin_name].is_file():
-            raise PypiError(f"missing binary {bin_name!r} for target {target!r}")
 
     records: list[tuple[str, str, int]] = []
     with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:

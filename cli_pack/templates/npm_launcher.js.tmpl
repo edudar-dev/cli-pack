@@ -3,24 +3,63 @@
 
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 const NPM_PACKAGE = "@@NPM_PACKAGE@@";
 const BINARY = "@@BINARY@@";
 
-const PLATFORM_MAP = {
-  "darwin-arm64": { suffix: "darwin-arm64", exe: "" },
-  "darwin-x64": { suffix: "darwin-x64", exe: "" },
-  "linux-x64": { suffix: "linux-x64", exe: "" },
-  "linux-arm64": { suffix: "linux-arm64", exe: "" },
-  "win32-x64": { suffix: "win32-x64", exe: ".exe" },
-};
+const PLATFORM_MAP = @@PLATFORM_MAP@@;
+
+function parseVersionTuple(ver) {
+  if (typeof ver !== "string") return null;
+  const parts = ver.trim().split(".");
+  const maj = parseInt(parts[0], 10);
+  const min = parseInt(parts[1] || "0", 10);
+  if (Number.isNaN(maj) || Number.isNaN(min)) return null;
+  return [maj, min];
+}
+
+function versionLessThan(actual, required) {
+  if (!actual || !required) return false;
+  if (actual[0] !== required[0]) return actual[0] < required[0];
+  return actual[1] < required[1];
+}
 
 const key = `${process.platform}-${process.arch}`;
 const target = PLATFORM_MAP[key];
 if (!target) {
-  console.error(`Unsupported platform for ${NPM_PACKAGE}: ${key}`);
+  const supported = Object.keys(PLATFORM_MAP).join(", ");
+  console.error(`Unsupported platform for ${NPM_PACKAGE}: ${key} (supported: ${supported})`);
   process.exit(1);
+}
+
+if (process.platform === "darwin" && target.minMacos && target.minDarwin) {
+  const release = os.release();
+  const darwinMajor = parseInt(release, 10);
+  if (!Number.isNaN(darwinMajor) && darwinMajor < target.minDarwin) {
+    const hostMacosMajor = darwinMajor <= 24 ? darwinMajor - 9 : darwinMajor + 1;
+    console.error(
+      `${NPM_PACKAGE} requires macOS ${target.minMacos} or later; ` +
+        `this is macOS ${hostMacosMajor} (Darwin ${release}).`
+    );
+    process.exit(1);
+  }
+}
+
+if (process.platform === "linux" && target.minGlibc) {
+  const runtimeGlibc = process.report?.getReport?.()?.header?.glibcVersionRuntime;
+  if (runtimeGlibc) {
+    const actual = parseVersionTuple(runtimeGlibc);
+    const required = parseVersionTuple(target.minGlibc);
+    if (versionLessThan(actual, required)) {
+      console.error(
+        `${NPM_PACKAGE} requires glibc ${target.minGlibc} or later; ` +
+          `this system has glibc ${runtimeGlibc}.`
+      );
+      process.exit(1);
+    }
+  }
 }
 
 const platformPkg = `${NPM_PACKAGE}-${target.suffix}`;

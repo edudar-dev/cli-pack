@@ -4,10 +4,13 @@ import json
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+from cli_pack.binary import inspect_target_binaries
+from cli_pack.compat import ResolvedTargetCompat, macos_to_darwin_major, resolve_target_compat
 from cli_pack.config import PackConfig
 from cli_pack.release import (
     copy_executable,
@@ -16,7 +19,7 @@ from cli_pack.release import (
     find_extracted_binary,
     normalize_version,
 )
-from cli_pack.targets import get_target_spec
+from cli_pack.targets import DEFAULT_TARGETS, get_target_spec
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,12 +53,54 @@ def _load_launcher_template() -> str:
     )
 
 
-def render_npm_launcher(npm_package: str, binary: str) -> str:
+def _format_macos_version(version: tuple[int, int]) -> str:
+    major, minor = version
+    if major >= 11 and minor == 0:
+        return str(major)
+    return f"{major}.{minor}"
+
+
+def render_npm_launcher(
+    npm_package: str,
+    binary: str,
+    *,
+    targets: Sequence[str] | None = None,
+    compat_by_target: Mapping[str, ResolvedTargetCompat] | None = None,
+) -> str:
     """Render the Node wrapper script for npm_package and binary."""
+    configured_targets = DEFAULT_TARGETS if targets is None else targets
+    platform_map: dict[str, dict[str, object]] = {}
+    for target in configured_targets:
+        plat = NPM_PLATFORMS.get(target)
+        if plat is None:
+            raise NpmError(f"no npm platform mapping for target {target!r}")
+        spec = get_target_spec(target)
+        compat = compat_by_target.get(target) if compat_by_target is not None else None
+
+        min_macos: str | None = None
+        min_darwin: int | None = None
+        min_glibc: str | None = None
+        if compat is not None:
+            if compat.min_macos is not None:
+                min_macos = _format_macos_version(compat.min_macos)
+                min_darwin = macos_to_darwin_major(compat.min_macos[0])
+            if compat.linux_abi == "glibc" and compat.min_glibc is not None:
+                min_glibc = f"{compat.min_glibc[0]}.{compat.min_glibc[1]}"
+
+        key = f"{plat.os}-{plat.cpu}"
+        platform_map[key] = {
+            "suffix": plat.pkg_suffix,
+            "exe": spec.exe_suffix,
+            "minMacos": min_macos,
+            "minDarwin": min_darwin,
+            "minGlibc": min_glibc,
+        }
+
     return (
         _load_launcher_template()
         .replace("@@NPM_PACKAGE@@", npm_package)
         .replace("@@BINARY@@", binary)
+        .replace("@@PLATFORM_MAP@@", json.dumps(platform_map, indent=2))
     )
 
 
@@ -76,6 +121,7 @@ def stage_npm_packages(
     out_dir: Path,
     *,
     docs_dir: Path | None = None,
+    compat_by_target: Mapping[str, ResolvedTargetCompat] | None = None,
 ) -> tuple[list[Path], Path]:
     """Stage platform packages and the wrapper package into out_dir.
 
@@ -90,6 +136,7 @@ def stage_npm_packages(
 
     platform_dirs: list[Path] = []
     optional_deps: dict[str, str] = {}
+    resolved_compat: dict[str, ResolvedTargetCompat] = {}
 
     for target, binaries in binaries_by_target.items():
         plat = NPM_PLATFORMS.get(target)
@@ -109,7 +156,14 @@ def stage_npm_packages(
                 raise NpmError(f"missing binary {bin_name!r} for target {target!r}")
             copy_executable(src, bin_dir / f"{bin_name}{spec.exe_suffix}")
 
-        plat_pkg_json = {
+        if compat_by_target is not None and target in compat_by_target:
+            compat = compat_by_target[target]
+        else:
+            inspected = inspect_target_binaries(binaries, spec)
+            compat = resolve_target_compat(config, target, inspected)
+        resolved_compat[target] = compat
+
+        plat_pkg_json: dict[str, object] = {
             "name": plat_pkg_name,
             "version": ver,
             "description": f"{config.package.description} ({plat.pkg_suffix} binary)",
@@ -120,6 +174,9 @@ def stage_npm_packages(
             "cpu": [plat.cpu],
             "preferUnplugged": True,
         }
+        if plat.os == "linux" and compat.linux_abi in ("glibc", "musl"):
+            plat_pkg_json["libc"] = [compat.linux_abi]
+
         (plat_dir / "package.json").write_text(
             json.dumps(plat_pkg_json, indent=2) + "\n", encoding="utf-8"
         )
@@ -134,7 +191,12 @@ def stage_npm_packages(
     launcher_rel = f"bin/{config.package.binary}.js"
     launcher_path = wrapper_dir / launcher_rel
     launcher_path.write_text(
-        render_npm_launcher(config.npm.package, config.package.binary),
+        render_npm_launcher(
+            config.npm.package,
+            config.package.binary,
+            targets=list(binaries_by_target.keys()),
+            compat_by_target=resolved_compat,
+        ),
         encoding="utf-8",
     )
     launcher_path.chmod(0o755)
