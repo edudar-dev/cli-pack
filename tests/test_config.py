@@ -109,7 +109,10 @@ class TargetsTests(unittest.TestCase):
         self.assertEqual(validate_targets(["windows-arm64"]), ("windows-arm64",))
 
         npm_spec = NPM_PLATFORMS["windows-arm64"]
-        self.assertEqual((npm_spec.os, npm_spec.cpu, npm_spec.pkg_suffix), ("win32", "arm64", "win32-arm64"))
+        self.assertEqual(
+            (npm_spec.os, npm_spec.cpu, npm_spec.pkg_suffix),
+            ("win32", "arm64", "win32-arm64"),
+        )
         self.assertEqual(PYPI_PLATFORM_TAGS["windows-arm64"], "win_arm64")
 
         for target in TARGET_SPECS:

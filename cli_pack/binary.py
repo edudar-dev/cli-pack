@@ -1,10 +1,10 @@
 """Pure-Python binary header inspection for Mach-O, ELF, and PE executables."""
 
+import re
+import struct
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-import re
-import struct
 from typing import Literal
 
 from cli_pack.targets import TargetSpec

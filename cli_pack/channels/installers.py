@@ -1,9 +1,9 @@
 """Standalone shell and PowerShell installer generation and release preparation."""
 
+import tempfile
 from collections.abc import Mapping
 from importlib import resources
 from pathlib import Path
-import tempfile
 
 from cli_pack.binary import inspect_target_binaries
 from cli_pack.compat import (

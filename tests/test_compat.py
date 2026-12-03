@@ -1,9 +1,9 @@
 """Unit tests for compatibility resolution and release-meta.json handling."""
 
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from cli_pack.binary import (

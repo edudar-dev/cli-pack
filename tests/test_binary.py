@@ -1,9 +1,9 @@
 """Unit tests for cli_pack.binary."""
 
-from pathlib import Path
 import struct
 import tempfile
 import unittest
+from pathlib import Path
 
 from cli_pack.binary import (
     BinaryInspectionError,

@@ -1,11 +1,11 @@
 """Compatibility resolution, guardrail enforcement, and release-meta.json handling."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import json
-from pathlib import Path
 import re
 import subprocess
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from cli_pack.binary import InspectedTargetCompat
