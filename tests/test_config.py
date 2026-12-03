@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from cli_pack.channels.npm import NPM_PLATFORMS
+from cli_pack.channels.pypi import PYPI_PLATFORM_TAGS
 from cli_pack.cli import main
 from cli_pack.config import (
     DEFAULT_DOCS,
@@ -17,7 +19,16 @@ from cli_pack.config import (
     parse_config_text,
     validate_docs,
 )
-from cli_pack.targets import DEFAULT_TARGETS, get_target_spec, validate_targets
+from cli_pack.targets import (
+    DEFAULT_TARGETS,
+    TARGET_SPECS,
+    get_target_spec,
+    has_linux_targets,
+    has_macos_targets,
+    has_unix_targets,
+    has_windows_targets,
+    validate_targets,
+)
 
 CLI_PACK_ROOT = Path(__file__).resolve().parent.parent
 
@@ -79,6 +90,45 @@ class TargetsTests(unittest.TestCase):
             validate_targets(["linux-x64", "macos-arm64"]),
             ("linux-x64", "macos-arm64"),
         )
+
+    def test_windows_arm64_opt_in_target_and_channel_mappings(self) -> None:
+        self.assertNotIn("windows-arm64", DEFAULT_TARGETS)
+        self.assertIn("windows-arm64", TARGET_SPECS)
+
+        win_arm64 = get_target_spec("windows-arm64")
+        self.assertEqual(
+            (win_arm64.os, win_arm64.arch, win_arm64.archive_ext, win_arm64.exe_suffix),
+            ("windows", "arm64", ".zip", ".exe"),
+        )
+        self.assertEqual(validate_targets(["windows-arm64"]), ("windows-arm64",))
+
+        npm_spec = NPM_PLATFORMS["windows-arm64"]
+        self.assertEqual((npm_spec.os, npm_spec.cpu, npm_spec.pkg_suffix), ("win32", "arm64", "win32-arm64"))
+        self.assertEqual(PYPI_PLATFORM_TAGS["windows-arm64"], "win_arm64")
+
+        for target in TARGET_SPECS:
+            self.assertIn(target, NPM_PLATFORMS)
+            self.assertIn(target, PYPI_PLATFORM_TAGS)
+
+    def test_target_os_predicates(self) -> None:
+        cases = [
+            ((), False, False, False, False),
+            (["macos-arm64"], True, True, False, False),
+            (["linux-x64", "linux-arm64"], True, False, True, False),
+            (["macos-x64", "linux-x64"], True, True, True, False),
+            (["windows-x64"], False, False, False, True),
+            (["windows-arm64"], False, False, False, True),
+            (DEFAULT_TARGETS, True, True, True, True),
+        ]
+        for targets, unix, macos, linux, windows in cases:
+            with self.subTest(targets=targets):
+                self.assertEqual(has_unix_targets(targets), unix)
+                self.assertEqual(has_macos_targets(targets), macos)
+                self.assertEqual(has_linux_targets(targets), linux)
+                self.assertEqual(has_windows_targets(targets), windows)
+
+        with self.assertRaises(ValueError):
+            has_unix_targets(["freebsd-x64"])
 
 
 class ConfigParsingTests(unittest.TestCase):

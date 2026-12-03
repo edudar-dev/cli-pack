@@ -25,6 +25,7 @@ PYPI_PLATFORM_TAGS: dict[str, str] = {
     "linux-x64": "manylinux_2_17_x86_64.manylinux2014_x86_64",
     "linux-arm64": "manylinux_2_17_aarch64.manylinux2014_aarch64",
     "windows-x64": "win_amd64",
+    "windows-arm64": "win_arm64",
 }
 
 _DIST_NORM_RE = re.compile(r"[-_.]+")

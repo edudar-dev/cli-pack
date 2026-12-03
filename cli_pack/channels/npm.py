@@ -34,6 +34,7 @@ NPM_PLATFORMS: dict[str, NpmPlatformSpec] = {
     "linux-x64": NpmPlatformSpec(os="linux", cpu="x64", pkg_suffix="linux-x64"),
     "linux-arm64": NpmPlatformSpec(os="linux", cpu="arm64", pkg_suffix="linux-arm64"),
     "windows-x64": NpmPlatformSpec(os="win32", cpu="x64", pkg_suffix="win32-x64"),
+    "windows-arm64": NpmPlatformSpec(os="win32", cpu="arm64", pkg_suffix="win32-arm64"),
 }
 
 
