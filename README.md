@@ -6,8 +6,9 @@ Shared release packaging and publishing CLI for standalone binaries.
 
 ## Features
 
-- **Single manifest (`packaging.toml`)**: Define package metadata, targets, sidecar binaries, and enabled distribution channels in one place.
-- **Release asset preparation**: Generates `SHA256SUMS.txt` and version-stamped `install.sh` / `install.ps1` standalone installers.
+- **Single manifest (`packaging.toml`)**: Define package metadata, targets, sidecar binaries, optional platform guardrails, and enabled distribution channels in one place.
+- **Automatic binary compatibility inspection**: Pure-Python inspection of Mach-O, ELF, and PE headers infers OS/ABI/architecture requirements directly from built binaries, with optional `[platform.*]` guardrails to catch CI regressions.
+- **Release asset preparation**: Generates `SHA256SUMS.txt`, `release-meta.json`, and target-gated `install.sh` / `install.ps1` standalone installers.
 - **Multi-channel publishing from GitHub Releases**:
   - **npm**: Stages per-platform binary packages and a wrapper launcher package.
   - **PyPI**: Builds PEP 427 platform-specific wheels wrapping the prebuilt binaries.
@@ -92,7 +93,7 @@ cli-pack publish --from-release v1.0.0
 
 ## Configuration (`packaging.toml`)
 
-All channel sections (`[npm]`, `[pypi]`, `[homebrew]`, `[install]`) are optional; omit any channel you do not want to use.
+All channel sections (`[npm]`, `[pypi]`, `[homebrew]`, `[install]`) and platform sections (`[platform.macos]`, `[platform.linux]`, `[platform.windows]`) are optional; omit any section you do not want to use.
 
 | Section | Key | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -105,7 +106,11 @@ All channel sections (`[npm]`, `[pypi]`, `[homebrew]`, `[install]`) are optional
 | `[package]` | `binary` | No | `package.name` | Primary executable name. |
 | `[package]` | `extra_binaries` | No | `[]` | Additional sidecar binaries bundled alongside `binary`. |
 | `[package]` | `docs` | No | `["LICENSE", "README.md"]` | Local doc files verified by `check` and bundled into packages. |
-| `[package]` | `targets` | No | All 5 targets | Release targets to build/publish for. |
+| `[package]` | `targets` | No | 5 default targets | Release targets to build/publish for (see below). |
+| `[platform.macos]` | `min_version` | No | *(inspected)* | Minimum macOS version (`"12"` or `"12.3"`; valid: `10.15`, `11`–`15`, or `>= 26`). |
+| `[platform.linux]` | `abi` | No | *(inspected)* | Expected Linux ABI: `"static"`, `"glibc"`, or `"musl"`. |
+| `[platform.linux]` | `min_glibc` | No | *(inspected)* | Minimum glibc version (`"<major>.<minor>"`, e.g. `"2.35"`; rejected for `"static"`/`"musl"`). |
+| `[platform.windows]` | `min_version` | No | *(none)* | Minimum Windows version (`"<major>"` or `"<major>.<minor>"`, e.g. `"10.0"`). |
 | `[npm]` | `package` | Yes | — | npm wrapper package name (e.g. `@scope/pkg`). |
 | `[pypi]` | `name` | No | `package.name` | PyPI distribution name. |
 | `[pypi]` | `requires_python` | No | `">=3.9"` | `Requires-Python` metadata for generated wheels. |
@@ -113,17 +118,54 @@ All channel sections (`[npm]`, `[pypi]`, `[homebrew]`, `[install]`) are optional
 | `[homebrew]` | `test_help_match` | No | `package.binary` | Substring asserted in Homebrew formula `test do` output. |
 | `[install]` | `env_prefix` | No | `UPPER_SNAKE(package.name)` | Prefix for installer env vars (e.g. `MY_CLI_INSTALL`). |
 
+### Platform Compatibility & Guardrails
+
+By default, **binary header inspection is the source of truth**. Using pure Python (`struct` only, no external tools), `cli-pack` inspects native executables during `smoke-test`, `prepare-release`, `publish-pypi`, and `publish-npm`:
+
+- **Mach-O (macOS)**: Verifies architecture (`arm64` / `x64`, including Universal/Fat slices) and reads `LC_BUILD_VERSION` / `LC_VERSION_MIN_MACOSX`.
+- **ELF (Linux)**: Verifies architecture (`x64` / `arm64`), classifies ABI from `PT_INTERP` (`"static"`, `"musl"`, or `"glibc"`), and reads `.gnu.version_r` (`GLIBC_*`) symbol requirements.
+- **PE (Windows)**: Verifies architecture (`x64` / `arm64`) and reads `SubsystemVersion`.
+- **Scripts & stubs**: Non-native files (such as `#!` shell scripts) are skipped gracefully and fall back to declared config or baseline defaults.
+
+You can optionally declare `[platform.macos]`, `[platform.linux]`, and `[platform.windows]` in `packaging.toml` as **guardrails and floor overrides**:
+
+```toml
+[platform.macos]
+min_version = "12"
+
+[platform.linux]
+abi = "glibc"
+min_glibc = "2.35"
+
+[platform.windows]
+min_version = "10.0"
+```
+
+- **Omitted**: Uses the inspected binary floor (zero config drift).
+- **Binary > declared**: Fails hard in `smoke-test` and `prepare-release` (catches accidental CI runner glibc bumps, ABI mismatches, or SDK deployment-target regressions).
+- **Binary <= declared**: Uses the declared floor (supports runtime-only requirements higher than the linker header; on Windows, `install.ps1` only enforces a minimum OS version when `[platform.windows].min_version` is explicitly declared).
+
+Resolved compatibility flows automatically across release channels:
+
+- **`prepare-release` & `release-meta.json`**: Inspects all target archives once and writes `release-meta.json` alongside `SHA256SUMS.txt`. Standalone installers are **target-gated**: `install.sh` is generated only when Unix targets (`macos-*` or `linux-*`) are configured, and `install.ps1` is generated only when Windows targets (`windows-*`) are configured.
+- **`publish-homebrew`**: Downloads `release-meta.json` from the GitHub Release (falling back to `[platform.*]` config for older releases without it) to emit accurate `depends_on :macos`, `depends_on macos: :<codename>`, `depends_on :linux`, and `depends_on arch:` guards.
+- **`publish-pypi`**: Emits accurate `macosx_*`, `manylinux_*`, `musllinux_*`, and `win_*` wheel tags.
+- **`publish-npm`**: Sets Linux `libc` (`"glibc"` / `"musl"`, omitted for `"static"`) and target-scoped runtime checks in the launcher.
+
 ### Supported Targets & Archive Naming
 
 `cli-pack` supports the following target identifiers:
 
-| Target | Archive Extension | Executable Suffix |
-| --- | --- | --- |
-| `macos-arm64` | `.tar.gz` | *(none)* |
-| `macos-x64` | `.tar.gz` | *(none)* |
-| `linux-x64` | `.tar.gz` | *(none)* |
-| `linux-arm64` | `.tar.gz` | *(none)* |
-| `windows-x64` | `.zip` | `.exe` |
+| Target | Archive Extension | Executable Suffix | Default |
+| --- | --- | --- | --- |
+| `macos-arm64` | `.tar.gz` | *(none)* | Yes |
+| `macos-x64` | `.tar.gz` | *(none)* | Yes |
+| `linux-x64` | `.tar.gz` | *(none)* | Yes |
+| `linux-arm64` | `.tar.gz` | *(none)* | Yes |
+| `windows-x64` | `.zip` | `.exe` | Yes |
+| `windows-arm64` | `.zip` | `.exe` | Opt-in |
+
+`windows-arm64` is an opt-in target—include it in `package.targets` when publishing Windows ARM64 builds.
 
 Release archives in `--assets-dir` (or attached to the GitHub Release) are matched by suffix: `-{target}{ext}`, `_{target}{ext}`, or `{target}{ext}` (for example, `my-cli-v1.0.0-macos-arm64.tar.gz`).
 
@@ -132,8 +174,8 @@ Release archives in `--assets-dir` (or attached to the GitHub Release) are match
 All commands accept `-c` / `--config <path>` (defaults to `packaging.toml`).
 
 - `cli-pack check` — Validate `packaging.toml` and verify that all files in `package.docs` exist.
-- `cli-pack smoke-test --binary <path> [--extra-binary <name>=<path> ...]` — Run npm launcher, PEP 427 wheel, and `install.sh` smoke tests using a local binary.
-- `cli-pack prepare-release --assets-dir <dir> --version <tag>` — Write `SHA256SUMS.txt`, `install.sh`, and `install.ps1` into `--assets-dir`.
+- `cli-pack smoke-test --binary <path> [--extra-binary <name>=<path> ...]` — Inspect binary compatibility, enforce `[platform.*]` guardrails, and run npm launcher, PEP 427 wheel, and `install.sh` (when Unix targets are configured) smoke tests.
+- `cli-pack prepare-release --assets-dir <dir> --version <tag>` — Inspect release archives and write `SHA256SUMS.txt`, `release-meta.json`, and target-gated installers (`install.sh` for Unix targets, `install.ps1` for Windows targets) into `--assets-dir`.
 - `cli-pack publish-pypi --from-release <tag> [--build-only <dir>] [--repository <name>] [--dry-run]` — Build PEP 427 wheels from a GitHub Release and upload via `twine` (unless `--build-only` or `--dry-run` is set).
 - `cli-pack publish-npm --from-release <tag> [--tag <dist-tag>] [--otp <code>] [--dry-run]` — Stage platform and wrapper npm packages from a GitHub Release and publish via `npm`.
 - `cli-pack publish-homebrew --from-release <tag> [--dry-run]` — Render and push `Formula/<name>.rb` to the configured Homebrew tap (uses `HOMEBREW_TAP_TOKEN` when set).

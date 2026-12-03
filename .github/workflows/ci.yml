@@ -81,12 +81,11 @@ jobs:
           tap = "edudar/homebrew-demo-cli"
           EOF
 
+          printf '#!/usr/bin/env sh\necho "Usage: demo-cli"\n' > "${WORK}/demo-cli"
+          chmod +x "${WORK}/demo-cli"
           if [ "${RUNNER_OS}" = "Windows" ]; then
             PY_EXE="$(python3 -c 'import sys; print(sys.executable)')"
             cp "${PY_EXE}" "${WORK}/demo-cli.exe"
-          else
-            printf '#!/usr/bin/env sh\necho "Usage: demo-cli"\n' > "${WORK}/demo-cli"
-            chmod +x "${WORK}/demo-cli"
           fi
 
           python3 - <<PY
@@ -98,6 +97,7 @@ jobs:
           for target in ("macos-arm64", "macos-x64", "linux-x64", "linux-arm64"):
               with tarfile.open(dist / f"demo-cli-v1.0.0-{target}.tar.gz", "w:gz") as tf:
                   tf.add(work / "LICENSE", arcname="LICENSE")
+                  tf.add(work / "demo-cli", arcname="demo-cli")
           with zipfile.ZipFile(dist / "demo-cli-v1.0.0-windows-x64.zip", "w") as zf:
               zf.writestr("demo-cli.exe", b"MZ")
           PY
@@ -120,7 +120,27 @@ jobs:
         run: |
           DIST="${RUNNER_TEMP}/e2e-demo/dist"
           test -f "${DIST}/SHA256SUMS.txt"
+          test -f "${DIST}/release-meta.json"
           test -f "${DIST}/install.sh"
           test -f "${DIST}/install.ps1"
           grep -q 'DEFAULT_VERSION="v1.0.0"' "${DIST}/install.sh"
           grep -q 'DefaultVersion = "v1.0.0"' "${DIST}/install.ps1"
+          python3 - <<'PY' "${DIST}/release-meta.json"
+          import json
+          import pathlib
+          import sys
+
+          meta_path = pathlib.Path(sys.argv[1])
+          data = json.loads(meta_path.read_text(encoding="utf-8"))
+          assert data["schema"] == 1, f"unexpected schema: {data.get('schema')}"
+          assert data["version"] == "1.0.0", f"unexpected version: {data.get('version')}"
+          assert "targets" in data and isinstance(data["targets"], dict)
+          assert set(data["targets"].keys()) == {
+              "macos-arm64",
+              "macos-x64",
+              "linux-x64",
+              "linux-arm64",
+              "windows-x64",
+          }
+          assert data["installers"] == ["install.sh", "install.ps1"]
+          PY
