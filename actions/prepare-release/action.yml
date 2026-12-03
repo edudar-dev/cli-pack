@@ -1,0 +1,30 @@
+name: "cli-pack prepare-release"
+description: "Generate SHA256SUMS.txt, install.sh, and install.ps1 in --assets-dir."
+
+inputs:
+  config:
+    description: "Path to packaging.toml"
+    required: false
+    default: "packaging.toml"
+  assets-dir:
+    description: "Directory containing built release archives"
+    required: true
+  version:
+    description: "Release version or tag (e.g. v1.0.0)"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Generate checksums and release-stamped installers
+      shell: bash
+      env:
+        CLI_PACK_ROOT: ${{ github.action_path }}/../..
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_ASSETS_DIR: ${{ inputs.assets-dir }}
+        INPUT_VERSION: ${{ inputs.version }}
+      run: |
+        export PYTHONPATH="${CLI_PACK_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
+        python3 -m cli_pack -c "${INPUT_CONFIG}" prepare-release \
+          --assets-dir "${INPUT_ASSETS_DIR}" \
+          --version "${INPUT_VERSION}"

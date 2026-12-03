@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        python-version: ["3.11", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install ruff
+        run: python -m pip install --upgrade pip ruff
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Check formatting with ruff
+        run: ruff format --check .
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+  e2e-actions:
+    name: E2E Composite Actions (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Create synthetic CLI project and release archives
+        shell: bash
+        run: |
+          WORK="${RUNNER_TEMP}/e2e-demo"
+          rm -rf "${WORK}"
+          mkdir -p "${WORK}/dist"
+          printf 'MIT\n' > "${WORK}/LICENSE"
+          printf '# demo-cli\n' > "${WORK}/README.md"
+          cat > "${WORK}/packaging.toml" <<'EOF'
+          schema = 1
+
+          [package]
+          name = "demo-cli"
+          repo = "edudar/demo-cli"
+          description = "Synthetic CLI for cli-pack E2E CI"
+          homepage = "https://example.com"
+          license = "MIT"
+
+          [npm]
+          package = "@edudar.dev/demo-cli"
+
+          [pypi]
+          name = "demo-cli"
+
+          [homebrew]
+          tap = "edudar/homebrew-demo-cli"
+          EOF
+
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            PY_EXE="$(python3 -c 'import sys; print(sys.executable)')"
+            cp "${PY_EXE}" "${WORK}/demo-cli.exe"
+          else
+            printf '#!/usr/bin/env sh\necho "Usage: demo-cli"\n' > "${WORK}/demo-cli"
+            chmod +x "${WORK}/demo-cli"
+          fi
+
+          for target in macos-arm64 macos-x64 linux-x64 linux-arm64; do
+            tar -czf "${WORK}/dist/demo-cli-v1.0.0-${target}.tar.gz" -C "${WORK}" LICENSE
+          done
+          python3 -c 'import zipfile; zf = zipfile.ZipFile(r"'"${WORK}"'/dist/demo-cli-v1.0.0-windows-x64.zip", "w"); zf.writestr("demo-cli.exe", b"MZ"); zf.close()'
+
+      - name: Run actions/smoke-test
+        uses: ./actions/smoke-test
+        with:
+          config: ${{ runner.temp }}/e2e-demo/packaging.toml
+          binary: ${{ runner.temp }}/e2e-demo/demo-cli${{ runner.os == 'Windows' && '.exe' || '' }}
+
+      - name: Run actions/prepare-release
+        uses: ./actions/prepare-release
+        with:
+          config: ${{ runner.temp }}/e2e-demo/packaging.toml
+          assets-dir: ${{ runner.temp }}/e2e-demo/dist
+          version: v1.0.0
+
+      - name: Verify generated release assets
+        shell: bash
+        run: |
+          DIST="${RUNNER_TEMP}/e2e-demo/dist"
+          test -f "${DIST}/SHA256SUMS.txt"
+          test -f "${DIST}/install.sh"
+          test -f "${DIST}/install.ps1"
+          grep -q 'DEFAULT_VERSION="v1.0.0"' "${DIST}/install.sh"
+          grep -q 'DefaultVersion = "v1.0.0"' "${DIST}/install.ps1"

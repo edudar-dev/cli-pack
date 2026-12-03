@@ -1,0 +1,95 @@
+param(
+  [string]$Version = "",
+  [string]$InstallDir = "",
+  [switch]$Help
+)
+
+$ErrorActionPreference = "Stop"
+
+$PackageName = "@@PACKAGE_NAME@@"
+$Repo = "@@REPO@@"
+$Binary = "@@BINARY@@"
+$ExtraBinaries = @(@@EXTRA_BINARIES_ARRAY@@)
+$DefaultVersion = "@@DEFAULT_VERSION@@"
+
+if ($Help) {
+  Write-Host "Install $PackageName from GitHub Releases."
+  Write-Host ""
+  Write-Host "Usage:"
+  Write-Host "  install.ps1 [-Version <tag>] [-InstallDir <path>]"
+  exit 0
+}
+
+if (-not $Version) {
+  if ($env:@@ENV_PREFIX@@_VERSION) {
+    $Version = $env:@@ENV_PREFIX@@_VERSION
+  } else {
+    $Version = $DefaultVersion
+  }
+}
+
+if (-not $InstallDir) {
+  if ($env:@@ENV_PREFIX@@_INSTALL_DIR) {
+    $InstallDir = $env:@@ENV_PREFIX@@_INSTALL_DIR
+  } else {
+    $InstallDir = Join-Path $env:LOCALAPPDATA "$PackageName\bin"
+  }
+}
+
+$Tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
+$Target = "windows-x64"
+$BaseUrl = if ($env:@@ENV_PREFIX@@_RELEASE_BASE_URL) {
+  $env:@@ENV_PREFIX@@_RELEASE_BASE_URL
+} else {
+  "https://github.com/$Repo/releases/download/$Tag"
+}
+
+$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("cli-pack-" + [System.Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
+
+try {
+  $SumsPath = Join-Path $TmpDir "SHA256SUMS.txt"
+  Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsPath -UseBasicParsing
+
+  $MatchLine = Get-Content $SumsPath | Where-Object { $_ -match "[-_]$Target\.zip$" } | Select-Object -First 1
+  if (-not $MatchLine) {
+    throw "No archive found in SHA256SUMS.txt for target $Target"
+  }
+
+  $Parts = $MatchLine.Trim() -split "\s+", 2
+  $ExpectedSha = $Parts[0].ToLowerInvariant()
+  $AssetName = $Parts[1].TrimStart("*").Trim()
+  $ArchivePath = Join-Path $TmpDir $AssetName
+
+  Invoke-WebRequest -Uri "$BaseUrl/$AssetName" -OutFile $ArchivePath -UseBasicParsing
+  $ActualSha = (Get-FileHash -Path $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($ActualSha -ne $ExpectedSha) {
+    throw "SHA-256 mismatch for $AssetName (expected $ExpectedSha, got $ActualSha)"
+  }
+
+  $ExtractDir = Join-Path $TmpDir "extract"
+  Expand-Archive -Path $ArchivePath -DestinationPath $ExtractDir -Force
+
+  New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+
+  $BinariesToInstall = @($Binary) + $ExtraBinaries
+  foreach ($Bin in $BinariesToInstall) {
+    $ExeName = "$Bin.exe"
+    $Found = Get-ChildItem -Path $ExtractDir -Filter $ExeName -File -Recurse | Select-Object -First 1
+    if (-not $Found) {
+      throw "Binary '$ExeName' not found in $AssetName"
+    }
+    Copy-Item -Path $Found.FullName -Destination (Join-Path $InstallDir $ExeName) -Force
+  }
+
+  $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+  if (-not $UserPath) {
+    [Environment]::SetEnvironmentVariable("Path", $InstallDir, "User")
+  } elseif (($UserPath -split ";") -notcontains $InstallDir) {
+    [Environment]::SetEnvironmentVariable("Path", "$UserPath;$InstallDir", "User")
+  }
+
+  Write-Host "Installed $Binary ($Tag) to $(Join-Path $InstallDir "$Binary.exe")"
+} finally {
+  Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue
+}

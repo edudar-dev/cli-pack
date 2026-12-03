@@ -1,0 +1,33 @@
+name: "cli-pack publish-homebrew"
+description: "Update Formula/<name>.rb in the configured Homebrew tap from a GitHub Release."
+
+inputs:
+  config:
+    description: "Path to packaging.toml"
+    required: false
+    default: "packaging.toml"
+  version:
+    description: "GitHub Release tag (e.g. v1.0.0)"
+    required: true
+  dry-run:
+    description: "Render formula without pushing to the tap"
+    required: false
+    default: "false"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Update Homebrew tap formula
+      shell: bash
+      env:
+        CLI_PACK_ROOT: ${{ github.action_path }}/../..
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        export PYTHONPATH="${CLI_PACK_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
+        args=(--from-release "${INPUT_VERSION}")
+        if [ "${INPUT_DRY_RUN}" = "true" ]; then
+          args+=(--dry-run)
+        fi
+        python3 -m cli_pack -c "${INPUT_CONFIG}" publish-homebrew "${args[@]}"

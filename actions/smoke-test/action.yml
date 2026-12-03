@@ -1,0 +1,36 @@
+name: "cli-pack smoke-test"
+description: "Validate packaging.toml and run npm, PyPI wheel, and install.sh smoke tests."
+
+inputs:
+  config:
+    description: "Path to packaging.toml"
+    required: false
+    default: "packaging.toml"
+  binary:
+    description: "Path to the locally built main binary"
+    required: true
+  extra-binaries:
+    description: "Whitespace- or newline-separated <name>=<path> sidecar binary mappings"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run cli-pack check and smoke-test
+      shell: bash
+      env:
+        CLI_PACK_ROOT: ${{ github.action_path }}/../..
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_BINARY: ${{ inputs.binary }}
+        INPUT_EXTRA_BINARIES: ${{ inputs.extra-binaries }}
+      run: |
+        export PYTHONPATH="${CLI_PACK_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
+        python3 -m cli_pack -c "${INPUT_CONFIG}" check
+        extra_args=()
+        if [ -n "${INPUT_EXTRA_BINARIES}" ]; then
+          for item in ${INPUT_EXTRA_BINARIES}; do
+            extra_args+=(--extra-binary "${item}")
+          done
+        fi
+        python3 -m cli_pack -c "${INPUT_CONFIG}" smoke-test --binary "${INPUT_BINARY}" "${extra_args[@]}"

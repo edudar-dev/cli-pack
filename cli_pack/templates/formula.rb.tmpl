@@ -1,0 +1,16 @@
+class @@CLASS_NAME@@ < Formula
+  desc "@@DESCRIPTION@@"
+  homepage "@@HOMEPAGE@@"
+  version "@@VERSION@@"
+  license "@@LICENSE@@"
+
+@@PLATFORM_BLOCKS@@
+
+  def install
+@@INSTALL_BODY@@
+  end
+
+  test do
+    assert_match "@@TEST_HELP_MATCH@@", shell_output("#{bin}/@@BINARY@@ --help")
+  end
+end
