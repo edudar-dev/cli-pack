@@ -15,6 +15,12 @@ from cli_pack.config import (
     DEFAULT_PYPI_REQUIRES_PYTHON,
     SUPPORTED_SCHEMA,
     ConfigError,
+    LinuxPlatformConfig,
+    MacosPlatformConfig,
+    PackageConfig,
+    PackConfig,
+    PlatformConfig,
+    WindowsPlatformConfig,
     check_config,
     parse_config_text,
     validate_docs,
@@ -375,6 +381,170 @@ class CliTests(unittest.TestCase):
             )
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("error:", proc.stderr.lower())
+
+
+class PlatformConfigTests(unittest.TestCase):
+    """Tests for [platform.*] parsing and cross-field validation."""
+
+    def test_defaults_and_pack_config_backward_compat(self) -> None:
+        config = parse_config_text(MINIMAL_TOML)
+        self.assertEqual(config.platform, PlatformConfig())
+        self.assertEqual(config.platform.macos, MacosPlatformConfig(min_version=None))
+        self.assertEqual(config.platform.linux, LinuxPlatformConfig(abi=None, min_glibc=None))
+        self.assertEqual(config.platform.windows, WindowsPlatformConfig(min_version=None))
+
+        manual = PackConfig(
+            schema=1,
+            package=PackageConfig(
+                name="demo-cli",
+                repo="example/demo-cli",
+                description="desc",
+                homepage="https://example.invalid",
+                license="MIT",
+                binary="demo-cli",
+                extra_binaries=(),
+                docs=("LICENSE",),
+                targets=("macos-arm64",),
+            ),
+        )
+        self.assertEqual(manual.platform, PlatformConfig())
+
+    def test_valid_platform_tables(self) -> None:
+        toml_text = (
+            MINIMAL_TOML
+            + """
+[platform.macos]
+min_version = "12.3"
+
+[platform.linux]
+abi = "glibc"
+min_glibc = "2.35"
+
+[platform.windows]
+min_version = "10.0"
+"""
+        )
+        config = parse_config_text(toml_text)
+        self.assertEqual(config.platform.macos.min_version, (12, 3))
+        self.assertEqual(config.platform.linux.abi, "glibc")
+        self.assertEqual(config.platform.linux.min_glibc, (2, 35))
+        self.assertEqual(config.platform.windows.min_version, (10, 0))
+
+    def test_macos_min_version_valid_variants(self) -> None:
+        valid_cases: list[tuple[str, tuple[int, int]]] = [
+            ("12", (12, 0)),
+            ('"12"', (12, 0)),
+            ('"12.0"', (12, 0)),
+            ('"10.15"', (10, 15)),
+            ('"15.4"', (15, 4)),
+            ("26", (26, 0)),
+            ('"26.0"', (26, 0)),
+            ('"27.1"', (27, 1)),
+        ]
+        for raw_val, expected in valid_cases:
+            with self.subTest(raw_val=raw_val):
+                cfg = parse_config_text(
+                    MINIMAL_TOML + f"\n[platform.macos]\nmin_version = {raw_val}\n"
+                )
+                self.assertEqual(cfg.platform.macos.min_version, expected)
+
+    def test_macos_min_version_rejects_invalid_types_and_versions(self) -> None:
+        invalid_values = [
+            "true",
+            "false",
+            "12.3",
+            '""',
+            '"12."',
+            '".0"',
+            '"12.3.4"',
+            '"10"',
+            '"10.14"',
+            '"10.16"',
+            '"9.0"',
+            "9",
+            "16",
+            '"16.0"',
+            "25",
+            '"25.1"',
+        ]
+        for raw_val in invalid_values:
+            with self.subTest(raw_val=raw_val):
+                with self.assertRaises(ConfigError):
+                    parse_config_text(
+                        MINIMAL_TOML + f"\n[platform.macos]\nmin_version = {raw_val}\n"
+                    )
+
+    def test_linux_platform_variants_and_validation(self) -> None:
+        for abi in ("static", "musl"):
+            cfg = parse_config_text(MINIMAL_TOML + f'\n[platform.linux]\nabi = "{abi}"\n')
+            self.assertEqual(cfg.platform.linux.abi, abi)
+            self.assertIsNone(cfg.platform.linux.min_glibc)
+
+            with self.assertRaises(ConfigError):
+                parse_config_text(
+                    MINIMAL_TOML + f'\n[platform.linux]\nabi = "{abi}"\nmin_glibc = "2.35"\n'
+                )
+
+        # min_glibc without explicit abi is allowed
+        cfg = parse_config_text(MINIMAL_TOML + '\n[platform.linux]\nmin_glibc = "2.17"\n')
+        self.assertIsNone(cfg.platform.linux.abi)
+        self.assertEqual(cfg.platform.linux.min_glibc, (2, 17))
+
+        for bad_abi in ('"uclibc"', '""', "123"):
+            with self.assertRaises(ConfigError):
+                parse_config_text(MINIMAL_TOML + f"\n[platform.linux]\nabi = {bad_abi}\n")
+
+        for bad_glibc in ('"2"', '"2.35.1"', "2.35", "2", "true", '""'):
+            with self.assertRaises(ConfigError):
+                parse_config_text(
+                    MINIMAL_TOML + f"\n[platform.linux]\nmin_glibc = {bad_glibc}\n"
+                )
+
+    def test_windows_min_version_valid_and_invalid(self) -> None:
+        for raw_val, expected in [('"10"', (10, 0)), ('"10.0"', (10, 0)), ('"6.1"', (6, 1))]:
+            cfg = parse_config_text(
+                MINIMAL_TOML + f"\n[platform.windows]\nmin_version = {raw_val}\n"
+            )
+            self.assertEqual(cfg.platform.windows.min_version, expected)
+
+        for bad_val in ("10", "10.0", "true", '""', '"10."', '"10.0.1"'):
+            with self.assertRaises(ConfigError):
+                parse_config_text(
+                    MINIMAL_TOML + f"\n[platform.windows]\nmin_version = {bad_val}\n"
+                )
+
+    def test_unknown_platform_subtables_and_keys_rejected(self) -> None:
+        with self.assertRaises(ConfigError):
+            parse_config_text(MINIMAL_TOML + "\n[platform.freebsd]\n")
+        with self.assertRaises(ConfigError):
+            parse_config_text(MINIMAL_TOML + '\n[platform.macos]\nfoo = "bar"\n')
+        with self.assertRaises(ConfigError):
+            parse_config_text(MINIMAL_TOML + '\n[platform.linux]\nfoo = "bar"\n')
+        with self.assertRaises(ConfigError):
+            parse_config_text(MINIMAL_TOML + '\n[platform.windows]\nfoo = "bar"\n')
+        with self.assertRaises(ConfigError):
+            parse_config_text('platform = "bad"\n' + MINIMAL_TOML)
+        with self.assertRaises(ConfigError):
+            parse_config_text(MINIMAL_TOML + '\n[platform]\nmacos = "12"\n')
+
+    def test_cross_field_target_validation(self) -> None:
+        linux_only = MINIMAL_TOML + 'targets = ["linux-x64"]\n'
+        macos_only = MINIMAL_TOML + 'targets = ["macos-arm64"]\n'
+        unix_only = MINIMAL_TOML + 'targets = ["macos-arm64", "linux-x64"]\n'
+        windows_only = MINIMAL_TOML + 'targets = ["windows-x64", "windows-arm64"]\n'
+
+        with self.assertRaises(ConfigError):
+            parse_config_text(linux_only + '\n[platform.macos]\nmin_version = "12"\n')
+        with self.assertRaises(ConfigError):
+            parse_config_text(macos_only + '\n[platform.linux]\nabi = "musl"\n')
+        with self.assertRaises(ConfigError):
+            parse_config_text(unix_only + '\n[platform.windows]\nmin_version = "10.0"\n')
+        with self.assertRaises(ConfigError):
+            parse_config_text(windows_only + "\n[homebrew]\n")
+
+        # Homebrew allowed on linux-only or macos-only
+        self.assertIsNotNone(parse_config_text(linux_only + "\n[homebrew]\n").homebrew)
+        self.assertIsNotNone(parse_config_text(macos_only + "\n[homebrew]\n").homebrew)
 
 
 if __name__ == "__main__":

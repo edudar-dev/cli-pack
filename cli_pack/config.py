@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cli_pack.targets import DEFAULT_TARGETS, validate_targets
+from cli_pack.targets import (
+    DEFAULT_TARGETS,
+    has_linux_targets,
+    has_macos_targets,
+    has_unix_targets,
+    has_windows_targets,
+    validate_targets,
+)
 
 SUPPORTED_SCHEMA = 1
 DEFAULT_DOCS: tuple[str, ...] = ("LICENSE", "README.md")
@@ -14,6 +21,10 @@ DEFAULT_PYPI_REQUIRES_PYTHON = ">=3.9"
 
 _REPO_PATTERN = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _NON_ALNUM_PATTERN = re.compile(r"[^A-Za-z0-9]+")
+_VERSION_MAJOR_OPT_MINOR_PATTERN = re.compile(r"^(\d+)(?:\.(\d+))?$")
+_VERSION_MAJOR_MINOR_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
+_LINUX_ABIS: tuple[str, ...] = ("static", "glibc", "musl")
+_PLATFORM_OS_KEYS: tuple[str, ...] = ("macos", "linux", "windows")
 
 
 class ConfigError(ValueError):
@@ -78,6 +89,37 @@ class InstallConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class MacosPlatformConfig:
+    """macOS compatibility configuration from the [platform.macos] table."""
+
+    min_version: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LinuxPlatformConfig:
+    """Linux compatibility configuration from the [platform.linux] table."""
+
+    abi: str | None = None
+    min_glibc: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WindowsPlatformConfig:
+    """Windows compatibility configuration from the [platform.windows] table."""
+
+    min_version: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformConfig:
+    """Per-platform compatibility configuration from [platform.*] tables."""
+
+    macos: MacosPlatformConfig = MacosPlatformConfig()
+    linux: LinuxPlatformConfig = LinuxPlatformConfig()
+    windows: WindowsPlatformConfig = WindowsPlatformConfig()
+
+
+@dataclass(frozen=True, slots=True)
 class PackConfig:
     """Validated packaging.toml manifest."""
 
@@ -87,6 +129,7 @@ class PackConfig:
     pypi: PypiConfig | None = None
     homebrew: HomebrewConfig | None = None
     install: InstallConfig | None = None
+    platform: PlatformConfig = PlatformConfig()
 
 
 def to_upper_snake(name: str) -> str:
@@ -104,12 +147,15 @@ def _require_table(raw: dict[str, Any], key: str) -> dict[str, Any]:
     return value
 
 
-def _optional_table(raw: dict[str, Any], key: str) -> dict[str, Any] | None:
+def _optional_table(
+    raw: dict[str, Any], key: str, *, label: str | None = None
+) -> dict[str, Any] | None:
     if key not in raw:
         return None
     value = raw[key]
     if not isinstance(value, dict):
-        raise ConfigError(f"[{key}] must be a TOML table")
+        name = label or key
+        raise ConfigError(f"[{name}] must be a TOML table")
     return value
 
 
@@ -200,6 +246,10 @@ def _parse_homebrew(raw: dict[str, Any], package: PackageConfig) -> HomebrewConf
     table = _optional_table(raw, "homebrew")
     if table is None:
         return None
+    if not has_unix_targets(package.targets):
+        raise ConfigError(
+            "[homebrew] requires at least one macOS or Linux target in package.targets"
+        )
     default_tap = f"{package.repo_owner}/homebrew-{package.repo_name}"
     tap = _optional_non_empty_str(table, "homebrew", "tap", default_tap)
     test_help_match = _optional_non_empty_str(table, "homebrew", "test_help_match", package.binary)
@@ -213,6 +263,135 @@ def _parse_install(raw: dict[str, Any], package: PackageConfig) -> InstallConfig
     default_prefix = to_upper_snake(package.name)
     env_prefix = _optional_non_empty_str(table, "install", "env_prefix", default_prefix)
     return InstallConfig(env_prefix=env_prefix)
+
+
+def _reject_unknown_keys(
+    table: dict[str, Any], section: str, allowed: tuple[str, ...]
+) -> None:
+    unknown = sorted(key for key in table if key not in allowed)
+    if unknown:
+        joined = ", ".join(unknown)
+        allowed_joined = ", ".join(allowed)
+        raise ConfigError(
+            f"unknown key(s) in [{section}]: {joined} (expected: {allowed_joined})"
+        )
+
+
+def _parse_macos_min_version(value: Any) -> tuple[int, int]:
+    if isinstance(value, bool):
+        raise ConfigError("platform.macos.min_version must be a string or integer, not bool")
+    if isinstance(value, int):
+        major, minor = value, 0
+    elif isinstance(value, str):
+        match = _VERSION_MAJOR_OPT_MINOR_PATTERN.fullmatch(value.strip())
+        if match is None:
+            raise ConfigError(
+                f"platform.macos.min_version must be '<major>' or '<major>.<minor>', got {value!r}"
+            )
+        major = int(match.group(1))
+        minor = int(match.group(2)) if match.group(2) is not None else 0
+    else:
+        raise ConfigError(
+            f"platform.macos.min_version must be a string or integer, got {type(value).__name__}"
+        )
+
+    is_valid = (major == 10 and minor == 15) or (11 <= major <= 15) or (major >= 26)
+    if not is_valid:
+        raise ConfigError(
+            f"invalid platform.macos.min_version {major}.{minor}; "
+            "supported macOS versions are 10.15, 11-15, or >= 26"
+        )
+    return (major, minor)
+
+
+def _parse_linux_min_glibc(value: Any) -> tuple[int, int]:
+    if not isinstance(value, str):
+        raise ConfigError(
+            "platform.linux.min_glibc must be a '<major>.<minor>' string, "
+            f"got {type(value).__name__}"
+        )
+    match = _VERSION_MAJOR_MINOR_PATTERN.fullmatch(value.strip())
+    if match is None:
+        raise ConfigError(
+            f"platform.linux.min_glibc must be '<major>.<minor>', got {value!r}"
+        )
+    return (int(match.group(1)), int(match.group(2)))
+
+
+def _parse_windows_min_version(value: Any) -> tuple[int, int]:
+    if not isinstance(value, str):
+        raise ConfigError(
+            "platform.windows.min_version must be a '<major>' or '<major>.<minor>' string, "
+            f"got {type(value).__name__}"
+        )
+    match = _VERSION_MAJOR_OPT_MINOR_PATTERN.fullmatch(value.strip())
+    if match is None:
+        raise ConfigError(
+            f"platform.windows.min_version must be '<major>' or '<major>.<minor>', got {value!r}"
+        )
+    major = int(match.group(1))
+    minor = int(match.group(2)) if match.group(2) is not None else 0
+    return (major, minor)
+
+
+def _parse_platform(raw: dict[str, Any], package: PackageConfig) -> PlatformConfig:
+    table = _optional_table(raw, "platform")
+    if table is None:
+        return PlatformConfig()
+
+    _reject_unknown_keys(table, "platform", _PLATFORM_OS_KEYS)
+
+    macos = MacosPlatformConfig()
+    macos_table = _optional_table(table, "macos", label="platform.macos")
+    if macos_table is not None:
+        if not has_macos_targets(package.targets):
+            raise ConfigError(
+                "[platform.macos] cannot be configured when package.targets has no macos-* targets"
+            )
+        _reject_unknown_keys(macos_table, "platform.macos", ("min_version",))
+        if "min_version" in macos_table:
+            macos = MacosPlatformConfig(
+                min_version=_parse_macos_min_version(macos_table["min_version"])
+            )
+
+    linux = LinuxPlatformConfig()
+    linux_table = _optional_table(table, "linux", label="platform.linux")
+    if linux_table is not None:
+        if not has_linux_targets(package.targets):
+            raise ConfigError(
+                "[platform.linux] cannot be configured when package.targets has no linux-* targets"
+            )
+        _reject_unknown_keys(linux_table, "platform.linux", ("abi", "min_glibc"))
+        abi: str | None = None
+        if "abi" in linux_table:
+            abi = _require_non_empty_str(linux_table, "platform.linux", "abi")
+            if abi not in _LINUX_ABIS:
+                allowed = ", ".join(_LINUX_ABIS)
+                raise ConfigError(f"platform.linux.abi must be one of: {allowed}; got {abi!r}")
+        min_glibc: tuple[int, int] | None = None
+        if "min_glibc" in linux_table:
+            min_glibc = _parse_linux_min_glibc(linux_table["min_glibc"])
+        if abi in ("static", "musl") and min_glibc is not None:
+            raise ConfigError(
+                f"platform.linux.min_glibc cannot be set when platform.linux.abi is {abi!r}"
+            )
+        linux = LinuxPlatformConfig(abi=abi, min_glibc=min_glibc)
+
+    windows = WindowsPlatformConfig()
+    windows_table = _optional_table(table, "windows", label="platform.windows")
+    if windows_table is not None:
+        if not has_windows_targets(package.targets):
+            raise ConfigError(
+                "[platform.windows] cannot be configured when package.targets has no "
+                "windows-* targets"
+            )
+        _reject_unknown_keys(windows_table, "platform.windows", ("min_version",))
+        if "min_version" in windows_table:
+            windows = WindowsPlatformConfig(
+                min_version=_parse_windows_min_version(windows_table["min_version"])
+            )
+
+    return PlatformConfig(macos=macos, linux=linux, windows=windows)
 
 
 def parse_config_text(content: str, *, source: str = "<string>") -> PackConfig:
@@ -239,6 +418,7 @@ def parse_config_text(content: str, *, source: str = "<string>") -> PackConfig:
         pypi=_parse_pypi(raw, package),
         homebrew=_parse_homebrew(raw, package),
         install=_parse_install(raw, package),
+        platform=_parse_platform(raw, package),
     )
 
 
