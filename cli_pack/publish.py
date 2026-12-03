@@ -54,7 +54,8 @@ def resolve_channels(
             if channel in requested and channel not in skip_set:
                 if not _is_channel_enabled(config, channel):
                     raise PublishError(
-                        f"channel {channel!r} requested via --only but not enabled in packaging.toml"
+                        f"channel {channel!r} requested via --only "
+                        "but not enabled in packaging.toml"
                     )
                 selected.append(channel)
         return selected

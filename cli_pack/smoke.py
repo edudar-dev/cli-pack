@@ -123,10 +123,14 @@ def _verify_wheel_record(zf: zipfile.ZipFile, dist_info: str) -> None:
     for info in zf.infolist():
         if info.filename == record_path:
             if entries.get(record_path) != ("", ""):
-                raise SmokeError(f"invalid RECORD self-entry in wheel")
+                raise SmokeError("invalid RECORD self-entry in wheel")
             continue
         data = zf.read(info.filename)
-        encoded = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode("ascii").rstrip("=")
+        encoded = (
+            base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+            .decode("ascii")
+            .rstrip("=")
+        )
         expected = (f"sha256={encoded}", str(len(data)))
         if entries.get(info.filename) != expected:
             raise SmokeError(f"wheel RECORD mismatch for {info.filename}")

@@ -158,7 +158,9 @@ class PypiWheelTests(unittest.TestCase):
             root = Path(tmp)
             out_dir = root / "built-wheels"
 
-            def fake_download(_cfg: object, _tag: str, dest_dir: Path) -> tuple[dict[str, Path], dict[str, str]]:
+            def fake_download(
+                _cfg: object, _tag: str, dest_dir: Path
+            ) -> tuple[dict[str, Path], dict[str, str]]:
                 dest_dir.mkdir(parents=True, exist_ok=True)
                 import io
                 import tarfile

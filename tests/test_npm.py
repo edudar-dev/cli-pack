@@ -109,7 +109,9 @@ class NpmTests(unittest.TestCase):
     def test_publish_npm_publishes_platforms_before_wrapper(self) -> None:
         config = parse_config_text(NPM_TOML)
 
-        def fake_download(_cfg: object, _tag: str, dest_dir: Path) -> tuple[dict[str, Path], dict[str, str]]:
+        def fake_download(
+            _cfg: object, _tag: str, dest_dir: Path
+        ) -> tuple[dict[str, Path], dict[str, str]]:
             dest_dir.mkdir(parents=True, exist_ok=True)
             archives: dict[str, Path] = {}
             for target in config.package.targets:

@@ -89,10 +89,18 @@ jobs:
             chmod +x "${WORK}/demo-cli"
           fi
 
-          for target in macos-arm64 macos-x64 linux-x64 linux-arm64; do
-            tar -czf "${WORK}/dist/demo-cli-v1.0.0-${target}.tar.gz" -C "${WORK}" LICENSE
-          done
-          python3 -c 'import zipfile; zf = zipfile.ZipFile(r"'"${WORK}"'/dist/demo-cli-v1.0.0-windows-x64.zip", "w"); zf.writestr("demo-cli.exe", b"MZ"); zf.close()'
+          python3 - <<PY
+          import tarfile, zipfile
+          from pathlib import Path
+
+          work = Path(r"${WORK}")
+          dist = work / "dist"
+          for target in ("macos-arm64", "macos-x64", "linux-x64", "linux-arm64"):
+              with tarfile.open(dist / f"demo-cli-v1.0.0-{target}.tar.gz", "w:gz") as tf:
+                  tf.add(work / "LICENSE", arcname="LICENSE")
+          with zipfile.ZipFile(dist / "demo-cli-v1.0.0-windows-x64.zip", "w") as zf:
+              zf.writestr("demo-cli.exe", b"MZ")
+          PY
 
       - name: Run actions/smoke-test
         uses: ./actions/smoke-test
