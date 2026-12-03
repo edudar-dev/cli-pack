@@ -126,7 +126,9 @@ class HomebrewTests(unittest.TestCase):
         ):
             rel = publish_homebrew(config, "v0.4.1", dry_run=False)
 
-        self.assertEqual(str(rel), "Formula/agburn.rb")
+        self.assertIsNotNone(rel)
+        assert rel is not None
+        self.assertEqual(rel.as_posix(), "Formula/agburn.rb")
         self.assertEqual(calls[0][0:2], ["git", "clone"])
         self.assertIn(
             "https://x-access-token:secret-tok@github.com/edudar/homebrew-agburn.git",
