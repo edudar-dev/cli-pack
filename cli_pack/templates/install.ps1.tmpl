@@ -11,6 +11,8 @@ $Repo = "@@REPO@@"
 $Binary = "@@BINARY@@"
 $ExtraBinaries = @(@@EXTRA_BINARIES_ARRAY@@)
 $DefaultVersion = "@@DEFAULT_VERSION@@"
+$SupportedTargets = @(@@SUPPORTED_TARGETS_ARRAY@@)
+$MinWindows = "@@MIN_WINDOWS@@"
 
 if ($Help) {
   Write-Host "Install $PackageName from GitHub Releases."
@@ -37,7 +39,42 @@ if (-not $InstallDir) {
 }
 
 $Tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
-$Target = "windows-x64"
+
+$ArchPart = $null
+try {
+  $OsArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+  if ($OsArch -eq "arm64") {
+    $ArchPart = "arm64"
+  } elseif ($OsArch -eq "x64") {
+    $ArchPart = "x64"
+  }
+} catch {
+}
+if (-not $ArchPart) {
+  $ProcArch = if ($env:PROCESSOR_ARCHITECTURE) { $env:PROCESSOR_ARCHITECTURE.ToUpperInvariant() } else { "" }
+  if ($ProcArch -eq "ARM64") {
+    $ArchPart = "arm64"
+  } elseif ($ProcArch -in @("AMD64", "X64")) {
+    $ArchPart = "x64"
+  } else {
+    throw "Unsupported Windows architecture: $ProcArch"
+  }
+}
+
+$Target = "windows-$ArchPart"
+if ($SupportedTargets -notcontains $Target) {
+  $SupportedList = $SupportedTargets -join ", "
+  throw "Unsupported target '$Target'; supported targets: $SupportedList"
+}
+
+if ($MinWindows) {
+  $ReqVersion = [Version]::Parse($MinWindows)
+  $HostVersion = [Environment]::OSVersion.Version
+  if ($HostVersion -lt $ReqVersion) {
+    throw "$PackageName ($Target) requires Windows $MinWindows or later (detected $($HostVersion.ToString()))"
+  }
+}
+
 $BaseUrl = if ($env:@@ENV_PREFIX@@_RELEASE_BASE_URL) {
   $env:@@ENV_PREFIX@@_RELEASE_BASE_URL
 } else {
@@ -51,7 +88,7 @@ try {
   $SumsPath = Join-Path $TmpDir "SHA256SUMS.txt"
   Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsPath -UseBasicParsing
 
-  $MatchLine = Get-Content $SumsPath | Where-Object { $_ -match "[-_]$Target\.zip$" } | Select-Object -First 1
+  $MatchLine = Get-Content $SumsPath | Where-Object { $_ -match "(?:^|\s|\*|[-_])$Target\.zip$" } | Select-Object -First 1
   if (-not $MatchLine) {
     throw "No archive found in SHA256SUMS.txt for target $Target"
   }

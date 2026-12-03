@@ -5,10 +5,12 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from cli_pack.binary import BinaryInspectionError
 from cli_pack.channels.homebrew import HomebrewError, publish_homebrew
 from cli_pack.channels.installers import prepare_release
 from cli_pack.channels.npm import NpmError, publish_npm
 from cli_pack.channels.pypi import PypiError, publish_pypi
+from cli_pack.compat import CompatibilityError
 from cli_pack.config import ConfigError, PackConfig, check_config, load_config
 from cli_pack.publish import PublishError, publish_all
 from cli_pack.release import ReleaseError
@@ -48,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     prepare_parser = subparsers.add_parser(
         "prepare-release",
-        help="Generate SHA256SUMS.txt, install.sh, and install.ps1 in --assets-dir.",
+        help="Generate SHA256SUMS.txt, release-meta.json, and target installers in --assets-dir.",
     )
     _add_config_option(prepare_parser)
     prepare_parser.add_argument(
@@ -232,7 +234,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             config = load_config(Path(args.config))
             generated = prepare_release(config, Path(args.assets_dir), args.version)
-        except (ConfigError, ReleaseError, OSError) as exc:
+        except (
+            ConfigError,
+            ReleaseError,
+            BinaryInspectionError,
+            CompatibilityError,
+            OSError,
+        ) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         print("Prepared release assets: " + ", ".join(path.name for path in generated.values()))
