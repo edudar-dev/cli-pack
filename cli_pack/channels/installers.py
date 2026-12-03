@@ -65,9 +65,7 @@ def render_install_ps1(config: PackConfig, version: str) -> str:
     )
 
 
-def prepare_release(
-    config: PackConfig, assets_dir: Path, version: str
-) -> dict[str, Path]:
+def prepare_release(config: PackConfig, assets_dir: Path, version: str) -> dict[str, Path]:
     """Generate SHA256SUMS.txt, install.sh, and install.ps1 in assets_dir."""
     archives = find_target_archives(assets_dir, config.package.targets)
     sums_path = write_sha256sums(assets_dir, archives)

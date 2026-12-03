@@ -41,9 +41,7 @@ def _find_sum_entry(sums: dict[str, str], target: str) -> tuple[str, str]:
     matches = [
         (filename, digest)
         for filename, digest in sums.items()
-        if filename.endswith(f"-{suffix}")
-        or filename.endswith(f"_{suffix}")
-        or filename == suffix
+        if filename.endswith(f"-{suffix}") or filename.endswith(f"_{suffix}") or filename == suffix
     ]
     if not matches:
         raise HomebrewError(f"SHA256SUMS.txt has no entry for target {target!r}")
@@ -204,9 +202,7 @@ def publish_homebrew(
         formula_path.write_text(formula_text, encoding="utf-8")
 
         _run(["git", "add", str(formula_rel)], cwd=tap_dir)
-        diff = subprocess.run(
-            ["git", "diff", "--cached", "--quiet"], cwd=tap_dir, check=False
-        )
+        diff = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=tap_dir, check=False)
         if diff.returncode == 0:
             return formula_rel
 

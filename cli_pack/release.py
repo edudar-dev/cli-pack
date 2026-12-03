@@ -43,9 +43,7 @@ def compute_sha256(file_path: Path) -> str:
     return digest.hexdigest()
 
 
-def find_target_archives(
-    assets_dir: Path, targets: tuple[str, ...]
-) -> dict[str, Path]:
+def find_target_archives(assets_dir: Path, targets: tuple[str, ...]) -> dict[str, Path]:
     """Locate one archive per configured target inside assets_dir."""
     if not assets_dir.is_dir():
         raise ReleaseError(f"assets directory not found: {assets_dir}")
@@ -89,8 +87,7 @@ def write_sha256sums(
         files = sorted(
             path
             for path in assets_dir.iterdir()
-            if path.is_file()
-            and (path.name.endswith(".tar.gz") or path.name.endswith(".zip"))
+            if path.is_file() and (path.name.endswith(".tar.gz") or path.name.endswith(".zip"))
         )
     else:
         files = sorted(archives.values(), key=lambda p: p.name)
@@ -110,9 +107,7 @@ def parse_sha256sums(sums_path: Path) -> dict[str, str]:
         raise ReleaseError(f"checksum file not found: {sums_path}")
 
     entries: dict[str, str] = {}
-    for line_no, raw_line in enumerate(
-        sums_path.read_text(encoding="utf-8").splitlines(), start=1
-    ):
+    for line_no, raw_line in enumerate(sums_path.read_text(encoding="utf-8").splitlines(), start=1):
         line = raw_line.strip()
         if not line:
             continue
@@ -202,11 +197,7 @@ def download_release_assets(
     archives = find_target_archives(dest_dir, config.package.targets)
     verify_sha256sums(
         dest_dir,
-        {
-            path.name: sums[path.name]
-            for path in archives.values()
-            if path.name in sums
-        },
+        {path.name: sums[path.name] for path in archives.values() if path.name in sums},
     )
     missing_sums = [path.name for path in archives.values() if path.name not in sums]
     if missing_sums:
@@ -248,20 +239,14 @@ def extract_archive(archive_path: Path, dest_dir: Path) -> Path:
     return dest_dir
 
 
-def find_extracted_binary(
-    extracted_dir: Path, binary_name: str, spec: TargetSpec
-) -> Path:
+def find_extracted_binary(extracted_dir: Path, binary_name: str, spec: TargetSpec) -> Path:
     """Locate binary_name (plus platform exe suffix) inside extracted_dir."""
     expected_name = f"{binary_name}{spec.exe_suffix}"
     direct = extracted_dir / expected_name
     if direct.is_file():
         return direct
 
-    matches = [
-        path
-        for path in extracted_dir.rglob(expected_name)
-        if path.is_file()
-    ]
+    matches = [path for path in extracted_dir.rglob(expected_name) if path.is_file()]
     if not matches:
         raise ReleaseError(
             f"binary {expected_name!r} not found inside extracted archive {extracted_dir}"

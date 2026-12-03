@@ -134,9 +134,7 @@ def build_wheel(
         for bin_name in expected_binaries:
             src_path = binaries[bin_name]
             arcname = f"{data_scripts}/{bin_name}{spec.exe_suffix}"
-            records.append(
-                _write_zip_entry(zf, arcname, src_path.read_bytes(), executable=True)
-            )
+            records.append(_write_zip_entry(zf, arcname, src_path.read_bytes(), executable=True))
 
         wheel_bytes = _render_wheel_file(plat_tag)
         records.append(_write_zip_entry(zf, f"{dist_info}/WHEEL", wheel_bytes))
@@ -154,14 +152,10 @@ def build_wheel(
             license_path = docs_dir / "LICENSE"
             if license_path.is_file():
                 records.append(
-                    _write_zip_entry(
-                        zf, f"{dist_info}/LICENSE", license_path.read_bytes()
-                    )
+                    _write_zip_entry(zf, f"{dist_info}/LICENSE", license_path.read_bytes())
                 )
 
-        record_lines = [
-            f"{arcname},{digest},{size}" for arcname, digest, size in records
-        ]
+        record_lines = [f"{arcname},{digest},{size}" for arcname, digest, size in records]
         record_lines.append(f"{dist_info}/RECORD,,")
         record_bytes = ("\n".join(record_lines) + "\n").encode("utf-8")
         _write_zip_entry(zf, f"{dist_info}/RECORD", record_bytes)
@@ -195,9 +189,7 @@ def build_wheels_from_release(
             for bin_name in (config.package.binary, *config.package.extra_binaries):
                 binaries[bin_name] = find_extracted_binary(extract_dir, bin_name, spec)
 
-            wheels.append(
-                build_wheel(config, target, tag, binaries, out_dir, docs_dir=docs_dir)
-            )
+            wheels.append(build_wheel(config, target, tag, binaries, out_dir, docs_dir=docs_dir))
         return wheels
 
 
@@ -215,16 +207,12 @@ def publish_pypi(
         raise PypiError("[pypi] is not enabled in packaging.toml")
 
     if build_only is not None:
-        wheels = build_wheels_from_release(
-            config, tag, build_only, docs_dir=docs_dir
-        )
+        wheels = build_wheels_from_release(config, tag, build_only, docs_dir=docs_dir)
         return wheels
 
     with tempfile.TemporaryDirectory(prefix="cli-pack-wheels-") as tmp:
         wheels_dir = Path(tmp)
-        wheels = build_wheels_from_release(
-            config, tag, wheels_dir, docs_dir=docs_dir
-        )
+        wheels = build_wheels_from_release(config, tag, wheels_dir, docs_dir=docs_dir)
         if dry_run:
             for wheel in wheels:
                 print(f"[dry-run] built wheel: {wheel.name}")

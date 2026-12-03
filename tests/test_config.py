@@ -185,9 +185,7 @@ package = "@example/demo-cli"
     def test_rejects_missing_required_package_fields(self) -> None:
         for field in ("name", "repo", "description", "homepage", "license"):
             lines = [
-                line
-                for line in MINIMAL_TOML.splitlines()
-                if not line.startswith(f"{field} = ")
+                line for line in MINIMAL_TOML.splitlines() if not line.startswith(f"{field} = ")
             ]
             with self.subTest(missing_field=field):
                 with self.assertRaises(ConfigError):

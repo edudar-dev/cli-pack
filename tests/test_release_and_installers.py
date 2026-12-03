@@ -121,9 +121,7 @@ class ReleaseHelpersTests(unittest.TestCase):
             zip_path = root / "app-windows-x64.zip"
             _make_zip(zip_path, {"demo.exe": b"win-data"})
             zip_out = extract_archive(zip_path, root / "zip_out")
-            found_win = find_extracted_binary(
-                zip_out, "demo", get_target_spec("windows-x64")
-            )
+            found_win = find_extracted_binary(zip_out, "demo", get_target_spec("windows-x64"))
             self.assertEqual(found_win.read_bytes(), b"win-data")
 
 

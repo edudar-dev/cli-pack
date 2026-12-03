@@ -235,10 +235,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (ConfigError, ReleaseError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
-        print(
-            "Prepared release assets: "
-            + ", ".join(path.name for path in generated.values())
-        )
+        print("Prepared release assets: " + ", ".join(path.name for path in generated.values()))
         return 0
 
     if args.command == "publish-pypi":

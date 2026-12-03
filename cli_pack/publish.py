@@ -46,9 +46,7 @@ def resolve_channels(
                     requested.append(name)
         unknown_only = set(requested) - set(CHANNEL_ORDER)
         if unknown_only:
-            raise PublishError(
-                f"unknown channel(s) in --only: {', '.join(sorted(unknown_only))}"
-            )
+            raise PublishError(f"unknown channel(s) in --only: {', '.join(sorted(unknown_only))}")
         selected: list[str] = []
         for channel in CHANNEL_ORDER:
             if channel in requested and channel not in skip_set:

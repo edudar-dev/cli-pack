@@ -39,12 +39,8 @@ class PublishOrchestratorTests(unittest.TestCase):
     def test_resolve_channels_order_only_and_skip(self) -> None:
         config = parse_config_text(ALL_CHANNELS_TOML)
         self.assertEqual(resolve_channels(config), ["npm", "pypi", "homebrew"])
-        self.assertEqual(
-            resolve_channels(config, skip=["pypi"]), ["npm", "homebrew"]
-        )
-        self.assertEqual(
-            resolve_channels(config, only=["homebrew,npm"]), ["npm", "homebrew"]
-        )
+        self.assertEqual(resolve_channels(config, skip=["pypi"]), ["npm", "homebrew"])
+        self.assertEqual(resolve_channels(config, only=["homebrew,npm"]), ["npm", "homebrew"])
         with self.assertRaises(PublishError):
             resolve_channels(config, only=["unknown"])
 

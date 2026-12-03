@@ -56,9 +56,7 @@ def parse_extra_binaries(raw_items: Sequence[str]) -> dict[str, Path]:
     extras: dict[str, Path] = {}
     for item in raw_items:
         if "=" not in item:
-            raise SmokeError(
-                f"invalid --extra-binary {item!r}; expected <name>=<path>"
-            )
+            raise SmokeError(f"invalid --extra-binary {item!r}; expected <name>=<path>")
         name, raw_path = item.split("=", 1)
         name = name.strip()
         path = Path(raw_path.strip())
@@ -127,9 +125,7 @@ def _verify_wheel_record(zf: zipfile.ZipFile, dist_info: str) -> None:
             continue
         data = zf.read(info.filename)
         encoded = (
-            base64.urlsafe_b64encode(hashlib.sha256(data).digest())
-            .decode("ascii")
-            .rstrip("=")
+            base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode("ascii").rstrip("=")
         )
         expected = (f"sha256={encoded}", str(len(data)))
         if entries.get(info.filename) != expected:
@@ -161,9 +157,7 @@ def smoke_test_pypi(
         extract_dir = tmp_dir / "extract"
         with zipfile.ZipFile(wheel_path, "r") as zf:
             dist_info = next(
-                name.split("/", 1)[0]
-                for name in zf.namelist()
-                if ".dist-info/" in name
+                name.split("/", 1)[0] for name in zf.namelist() if ".dist-info/" in name
             )
             _verify_wheel_record(zf, dist_info)
             zf.extractall(extract_dir)
@@ -205,9 +199,7 @@ def smoke_test_install_sh(
 
         write_sha256sums(serve_dir, {target: archive_path})
         install_sh_path = serve_dir / "install.sh"
-        install_sh_path.write_text(
-            render_install_sh(config, f"v{SMOKE_VERSION}"), encoding="utf-8"
-        )
+        install_sh_path.write_text(render_install_sh(config, f"v{SMOKE_VERSION}"), encoding="utf-8")
         install_sh_path.chmod(0o755)
 
         install_dir = tmp_dir / "bin"

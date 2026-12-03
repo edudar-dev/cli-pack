@@ -73,9 +73,7 @@ class HomebrewTests(unittest.TestCase):
         self.assertIn('version "1.0.0"', formula)
         self.assertIn('bin.install "demo-cli"', formula)
         self.assertNotIn("libexec.install", formula)
-        self.assertIn(
-            'assert_match "demo-cli", shell_output("#{bin}/demo-cli --help")', formula
-        )
+        self.assertIn('assert_match "demo-cli", shell_output("#{bin}/demo-cli --help")', formula)
         self.assertIn(
             "https://github.com/edudar/demo-cli/releases/download/v1.0.0/"
             "app-v1.0.0-macos-arm64.tar.gz",

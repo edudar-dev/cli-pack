@@ -223,8 +223,6 @@ def publish_npm(
         # Always publish platform packages before the wrapper package.
         for pkg_dir in [*platform_dirs, wrapper_dir]:
             _run_npm_publish(pkg_dir, dist_tag=dist_tag, otp=otp, dry_run=dry_run)
-            pkg_name = json.loads(
-                (pkg_dir / "package.json").read_text(encoding="utf-8")
-            )["name"]
+            pkg_name = json.loads((pkg_dir / "package.json").read_text(encoding="utf-8"))["name"]
             published.append(pkg_name)
         return published

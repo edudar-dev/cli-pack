@@ -120,9 +120,7 @@ def _require_non_empty_str(table: dict[str, Any], section: str, key: str) -> str
     return value.strip()
 
 
-def _optional_non_empty_str(
-    table: dict[str, Any], section: str, key: str, default: str
-) -> str:
+def _optional_non_empty_str(table: dict[str, Any], section: str, key: str, default: str) -> str:
     if key not in table:
         return default
     return _require_non_empty_str(table, section, key)
@@ -204,9 +202,7 @@ def _parse_homebrew(raw: dict[str, Any], package: PackageConfig) -> HomebrewConf
         return None
     default_tap = f"{package.repo_owner}/homebrew-{package.repo_name}"
     tap = _optional_non_empty_str(table, "homebrew", "tap", default_tap)
-    test_help_match = _optional_non_empty_str(
-        table, "homebrew", "test_help_match", package.binary
-    )
+    test_help_match = _optional_non_empty_str(table, "homebrew", "test_help_match", package.binary)
     return HomebrewConfig(tap=tap, test_help_match=test_help_match)
 
 

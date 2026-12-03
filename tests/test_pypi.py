@@ -105,10 +105,7 @@ class PypiWheelTests(unittest.TestCase):
                 self.assertIn("# agburn", metadata_txt)
 
                 record_lines = (
-                    zf.read("agburn-0.4.1.dist-info/RECORD")
-                    .decode("utf-8")
-                    .strip()
-                    .splitlines()
+                    zf.read("agburn-0.4.1.dist-info/RECORD").decode("utf-8").strip().splitlines()
                 )
                 record_map: dict[str, tuple[str, str]] = {}
                 for line in record_lines:
