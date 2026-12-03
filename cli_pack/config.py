@@ -265,16 +265,12 @@ def _parse_install(raw: dict[str, Any], package: PackageConfig) -> InstallConfig
     return InstallConfig(env_prefix=env_prefix)
 
 
-def _reject_unknown_keys(
-    table: dict[str, Any], section: str, allowed: tuple[str, ...]
-) -> None:
+def _reject_unknown_keys(table: dict[str, Any], section: str, allowed: tuple[str, ...]) -> None:
     unknown = sorted(key for key in table if key not in allowed)
     if unknown:
         joined = ", ".join(unknown)
         allowed_joined = ", ".join(allowed)
-        raise ConfigError(
-            f"unknown key(s) in [{section}]: {joined} (expected: {allowed_joined})"
-        )
+        raise ConfigError(f"unknown key(s) in [{section}]: {joined} (expected: {allowed_joined})")
 
 
 def _parse_macos_min_version(value: Any) -> tuple[int, int]:
@@ -312,9 +308,7 @@ def _parse_linux_min_glibc(value: Any) -> tuple[int, int]:
         )
     match = _VERSION_MAJOR_MINOR_PATTERN.fullmatch(value.strip())
     if match is None:
-        raise ConfigError(
-            f"platform.linux.min_glibc must be '<major>.<minor>', got {value!r}"
-        )
+        raise ConfigError(f"platform.linux.min_glibc must be '<major>.<minor>', got {value!r}")
     return (int(match.group(1)), int(match.group(2)))
 
 

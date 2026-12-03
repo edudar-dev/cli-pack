@@ -499,9 +499,7 @@ min_version = "10.0"
 
         for bad_glibc in ('"2"', '"2.35.1"', "2.35", "2", "true", '""'):
             with self.assertRaises(ConfigError):
-                parse_config_text(
-                    MINIMAL_TOML + f"\n[platform.linux]\nmin_glibc = {bad_glibc}\n"
-                )
+                parse_config_text(MINIMAL_TOML + f"\n[platform.linux]\nmin_glibc = {bad_glibc}\n")
 
     def test_windows_min_version_valid_and_invalid(self) -> None:
         for raw_val, expected in [('"10"', (10, 0)), ('"10.0"', (10, 0)), ('"6.1"', (6, 1))]:
@@ -512,9 +510,7 @@ min_version = "10.0"
 
         for bad_val in ("10", "10.0", "true", '""', '"10."', '"10.0.1"'):
             with self.assertRaises(ConfigError):
-                parse_config_text(
-                    MINIMAL_TOML + f"\n[platform.windows]\nmin_version = {bad_val}\n"
-                )
+                parse_config_text(MINIMAL_TOML + f"\n[platform.windows]\nmin_version = {bad_val}\n")
 
     def test_unknown_platform_subtables_and_keys_rejected(self) -> None:
         with self.assertRaises(ConfigError):

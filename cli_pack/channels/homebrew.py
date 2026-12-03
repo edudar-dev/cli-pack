@@ -126,14 +126,10 @@ def _render_platform_blocks(
         raise HomebrewError("no macOS or Linux targets configured for Homebrew formula")
 
     macos_arches = {
-        arch
-        for arch, present in (("arm64", has_macos_arm64), ("x64", has_macos_x64))
-        if present
+        arch for arch, present in (("arm64", has_macos_arm64), ("x64", has_macos_x64)) if present
     }
     linux_arches = {
-        arch
-        for arch, present in (("arm64", has_linux_arm64), ("x64", has_linux_x64))
-        if present
+        arch for arch, present in (("arm64", has_linux_arm64), ("x64", has_linux_x64)) if present
     }
     all_arches = macos_arches | linux_arches
 
@@ -313,8 +309,7 @@ def publish_homebrew(
             compat_by_target: dict[str, ResolvedTargetCompat] = dict(meta.targets)
         else:
             compat_by_target = {
-                target: resolve_target_compat(config, target)
-                for target in config.package.targets
+                target: resolve_target_compat(config, target) for target in config.package.targets
             }
         formula_text = render_formula(
             config,

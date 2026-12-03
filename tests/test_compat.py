@@ -222,9 +222,7 @@ class ResolveTargetCompatWindowsTests(unittest.TestCase):
         compat = resolve_target_compat(
             config,
             "windows-x64",
-            InspectedTargetCompat(
-                windows=WindowsBinaryInfo(arch="x64", min_windows=(10, 0))
-            ),
+            InspectedTargetCompat(windows=WindowsBinaryInfo(arch="x64", min_windows=(10, 0))),
         )
         self.assertIsNone(compat.min_windows)
 
@@ -233,9 +231,7 @@ class ResolveTargetCompatWindowsTests(unittest.TestCase):
         compat = resolve_target_compat(
             config,
             "windows-x64",
-            InspectedTargetCompat(
-                windows=WindowsBinaryInfo(arch="x64", min_windows=(6, 0))
-            ),
+            InspectedTargetCompat(windows=WindowsBinaryInfo(arch="x64", min_windows=(6, 0))),
         )
         self.assertEqual(compat.min_windows, (10, 0))
 
@@ -244,9 +240,7 @@ class ResolveTargetCompatWindowsTests(unittest.TestCase):
             resolve_target_compat(
                 low_config,
                 "windows-x64",
-                InspectedTargetCompat(
-                    windows=WindowsBinaryInfo(arch="x64", min_windows=(10, 0))
-                ),
+                InspectedTargetCompat(windows=WindowsBinaryInfo(arch="x64", min_windows=(10, 0))),
             )
 
 

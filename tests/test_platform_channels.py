@@ -80,9 +80,7 @@ def _build_musl_elf64(e_machine: int = 62) -> bytes:
 def _build_glibc_elf64(glibc_sym: str, e_machine: int = 62) -> bytes:
     interp = b"/lib64/ld-linux-x86-64.so.2\x00"
     dynstr = b"\x00libc.so.6\x00" + glibc_sym.encode("ascii") + b"\x00"
-    verneed = struct.pack("<2H3I", 1, 1, 1, 16, 0) + struct.pack(
-        "<I2H2I", 0, 0, 2, 11, 0
-    )
+    verneed = struct.pack("<2H3I", 1, 1, 1, 16, 0) + struct.pack("<I2H2I", 0, 0, 2, 11, 0)
 
     phdr_off = 64
     interp_off = phdr_off + 56
@@ -176,27 +174,19 @@ class PypiPlatformTagTests(unittest.TestCase):
 
     def test_linux_platform_tags(self) -> None:
         self.assertEqual(
-            resolve_pypi_platform_tag(
-                "linux-x64", ResolvedTargetCompat(linux_abi="static")
-            ),
+            resolve_pypi_platform_tag("linux-x64", ResolvedTargetCompat(linux_abi="static")),
             "manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64",
         )
         self.assertEqual(
-            resolve_pypi_platform_tag(
-                "linux-arm64", ResolvedTargetCompat(linux_abi="static")
-            ),
+            resolve_pypi_platform_tag("linux-arm64", ResolvedTargetCompat(linux_abi="static")),
             "manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64",
         )
         self.assertEqual(
-            resolve_pypi_platform_tag(
-                "linux-x64", ResolvedTargetCompat(linux_abi="musl")
-            ),
+            resolve_pypi_platform_tag("linux-x64", ResolvedTargetCompat(linux_abi="musl")),
             "musllinux_1_2_x86_64",
         )
         self.assertEqual(
-            resolve_pypi_platform_tag(
-                "linux-arm64", ResolvedTargetCompat(linux_abi="musl")
-            ),
+            resolve_pypi_platform_tag("linux-arm64", ResolvedTargetCompat(linux_abi="musl")),
             "musllinux_1_2_aarch64",
         )
         self.assertEqual(
@@ -242,16 +232,12 @@ class PypiPlatformTagTests(unittest.TestCase):
 
             mac_bin = root / "demo-mac"
             mac_bin.write_bytes(_build_macho_64(0x0100000C, (12, 3, 0)))
-            mac_wheel = build_wheel(
-                config, "macos-arm64", "v1.0.0", {"demo": mac_bin}, out_dir
-            )
+            mac_wheel = build_wheel(config, "macos-arm64", "v1.0.0", {"demo": mac_bin}, out_dir)
             self.assertEqual(mac_wheel.name, "demo-1.0.0-py3-none-macosx_12_0_arm64.whl")
 
             static_bin = root / "demo-static"
             static_bin.write_bytes(_build_static_elf64())
-            static_wheel = build_wheel(
-                config, "linux-x64", "v1.0.0", {"demo": static_bin}, out_dir
-            )
+            static_wheel = build_wheel(config, "linux-x64", "v1.0.0", {"demo": static_bin}, out_dir)
             self.assertEqual(
                 static_wheel.name,
                 "demo-1.0.0-py3-none-manylinux_2_17_x86_64"
@@ -265,9 +251,7 @@ class PypiPlatformTagTests(unittest.TestCase):
 
             glibc_bin = root / "demo-glibc"
             glibc_bin.write_bytes(_build_glibc_elf64("GLIBC_2.35"))
-            glibc_wheel = build_wheel(
-                config, "linux-x64", "v1.0.0", {"demo": glibc_bin}, out_dir
-            )
+            glibc_wheel = build_wheel(config, "linux-x64", "v1.0.0", {"demo": glibc_bin}, out_dir)
             self.assertEqual(glibc_wheel.name, "demo-1.0.0-py3-none-manylinux_2_35_x86_64.whl")
 
 
@@ -354,10 +338,7 @@ class NpmCompatAndLauncherTests(unittest.TestCase):
             launcher_path.write_text(launcher_code, encoding="utf-8")
 
             def run_with_mocks(setup_js: str) -> subprocess.CompletedProcess[str]:
-                script = (
-                    f"{setup_js}\n"
-                    f"require({json.dumps(str(launcher_path))});\n"
-                )
+                script = f"{setup_js}\nrequire({json.dumps(str(launcher_path))});\n"
                 return subprocess.run(
                     ["node", "-e", script],
                     capture_output=True,
@@ -511,7 +492,10 @@ class HomebrewFormulaGuardTests(unittest.TestCase):
 
         macos_only_cfg = _brew_config(["macos-arm64", "macos-x64"])
         macos_only = render_formula(
-            macos_only_cfg, "v1.0.0", _BREW_SUMS, compat_by_target=compat  # type: ignore[arg-type]
+            macos_only_cfg,
+            "v1.0.0",
+            _BREW_SUMS,
+            compat_by_target=compat,  # type: ignore[arg-type]
         )
         self.assertIn("  depends_on :macos\n", macos_only)
         self.assertIn("    on_arm do\n      depends_on macos: :monterey\n", macos_only)
@@ -519,7 +503,10 @@ class HomebrewFormulaGuardTests(unittest.TestCase):
 
         both_os_cfg = _brew_config(["macos-arm64", "macos-x64", "linux-arm64", "linux-x64"])
         both_os = render_formula(
-            both_os_cfg, "v1.0.0", _BREW_SUMS, compat_by_target=compat  # type: ignore[arg-type]
+            both_os_cfg,
+            "v1.0.0",
+            _BREW_SUMS,
+            compat_by_target=compat,  # type: ignore[arg-type]
         )
         self.assertNotIn("  depends_on :macos\n", both_os)
         self.assertIn("    on_arm do\n      depends_on macos: :monterey\n", both_os)

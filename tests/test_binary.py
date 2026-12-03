@@ -170,9 +170,7 @@ def _build_elf64(
         e_shnum = 3  # null, .dynstr, .gnu.version_r
         shdr_fmt = f"{endian}2I4Q2I2Q"
         shdrs.extend(struct.pack(shdr_fmt, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
-        shdrs.extend(
-            struct.pack(shdr_fmt, 0, 3, 2, 0, dynstr_offset, len(dynstr), 0, 0, 1, 0)
-        )
+        shdrs.extend(struct.pack(shdr_fmt, 0, 3, 2, 0, dynstr_offset, len(dynstr), 0, 0, 1, 0))
         shdrs.extend(
             struct.pack(
                 shdr_fmt,
@@ -453,9 +451,7 @@ class AggregateTargetInspectionTests(unittest.TestCase):
             w2.write_bytes(_build_pe(0x8664, (10, 0)))
             self.assertEqual(
                 inspect_target_binaries({"w1": w1, "w2": w2}, get_target_spec("windows-x64")),
-                InspectedTargetCompat(
-                    windows=WindowsBinaryInfo(arch="x64", min_windows=(10, 0))
-                ),
+                InspectedTargetCompat(windows=WindowsBinaryInfo(arch="x64", min_windows=(10, 0))),
             )
 
 

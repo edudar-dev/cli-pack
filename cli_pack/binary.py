@@ -38,7 +38,7 @@ _ELF_DATA_LE = 1
 _ELF_DATA_BE = 2
 
 _ELF_MACHINE_MAP: dict[int, str] = {
-    62: "x64",     # EM_X86_64
+    62: "x64",  # EM_X86_64
     183: "arm64",  # EM_AARCH64
 }
 
@@ -471,17 +471,11 @@ def inspect_pe(data: bytes) -> WindowsBinaryInfo | None:
 
 def _check_wrong_os_binary(name: str, data: bytes, expected_os: str) -> None:
     if expected_os != "macos" and inspect_macho(data) is not None:
-        raise BinaryInspectionError(
-            f"binary {name!r} is Mach-O, expected {expected_os} executable"
-        )
+        raise BinaryInspectionError(f"binary {name!r} is Mach-O, expected {expected_os} executable")
     if expected_os != "linux" and inspect_elf(data) is not None:
-        raise BinaryInspectionError(
-            f"binary {name!r} is ELF, expected {expected_os} executable"
-        )
+        raise BinaryInspectionError(f"binary {name!r} is ELF, expected {expected_os} executable")
     if expected_os != "windows" and inspect_pe(data) is not None:
-        raise BinaryInspectionError(
-            f"binary {name!r} is PE, expected {expected_os} executable"
-        )
+        raise BinaryInspectionError(f"binary {name!r} is PE, expected {expected_os} executable")
 
 
 def inspect_target_binaries(
@@ -525,9 +519,7 @@ def inspect_target_binaries(
             return InspectedTargetCompat()
         abis = {info.abi for info in linux_infos}
         if "glibc" in abis and "musl" in abis:
-            raise BinaryInspectionError(
-                f"target {spec.name} mixes dynamic glibc and musl binaries"
-            )
+            raise BinaryInspectionError(f"target {spec.name} mixes dynamic glibc and musl binaries")
         if "glibc" in abis:
             glibc_versions = [
                 info.min_glibc

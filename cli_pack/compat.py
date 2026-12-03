@@ -285,8 +285,7 @@ def parse_release_meta(meta_path: Path) -> ReleaseMeta:
     if not isinstance(raw_targets, dict):
         raise CompatibilityError("release metadata 'targets' must be a JSON object")
     targets = {
-        str(target): _compat_from_dict(entry, str(target))
-        for target, entry in raw_targets.items()
+        str(target): _compat_from_dict(entry, str(target)) for target, entry in raw_targets.items()
     }
 
     raw_installers = raw.get("installers", [])
