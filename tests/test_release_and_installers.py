@@ -406,6 +406,7 @@ min_version = "10.0"
                 check=False,
             )
 
+    @unittest.skipIf(os.name == "nt", "install.sh runtime checks require POSIX")
     def test_install_sh_runtime_checks_and_rosetta_fallback(self) -> None:
         toml = """
 schema = 1
