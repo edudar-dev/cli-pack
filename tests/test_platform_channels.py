@@ -449,6 +449,48 @@ targets = [{targets_literal}]
 
 
 class HomebrewFormulaGuardTests(unittest.TestCase):
+    def test_linux_glibc_minimum_is_rendered(self) -> None:
+        cfg = _brew_config(["linux-x64"])
+        formula = render_formula(
+            cfg,  # type: ignore[arg-type]
+            "v1.0.0",
+            _BREW_SUMS,
+            compat_by_target={
+                "linux-x64": ResolvedTargetCompat(linux_abi="glibc", min_glibc=(2, 39)),
+            },
+        )
+        self.assertIn("2.39", formula)
+
+    def test_glibc_guard_is_scoped_to_each_linux_architecture(self) -> None:
+        cfg = _brew_config(["macos-arm64", "linux-arm64", "linux-x64"])
+        formula = render_formula(
+            cfg,  # type: ignore[arg-type]
+            "v1.0.0",
+            _BREW_SUMS,
+            compat_by_target={
+                "linux-arm64": ResolvedTargetCompat(linux_abi="glibc", min_glibc=(2, 31)),
+                "linux-x64": ResolvedTargetCompat(linux_abi="glibc", min_glibc=(2, 39)),
+            },
+        )
+        self.assertIn("if OS.linux? && Hardware::CPU.arm?", formula)
+        self.assertIn('Version.new("2.31")', formula)
+        self.assertIn("if OS.linux? && Hardware::CPU.intel?", formula)
+        self.assertIn('Version.new("2.39")', formula)
+        self.assertLess(formula.index("requires system glibc"), formula.index("bin.install"))
+
+    def test_static_and_unknown_glibc_minimum_have_no_guard(self) -> None:
+        cfg = _brew_config(["linux-arm64", "linux-x64"])
+        formula = render_formula(
+            cfg,  # type: ignore[arg-type]
+            "v1.0.0",
+            _BREW_SUMS,
+            compat_by_target={
+                "linux-arm64": ResolvedTargetCompat(linux_abi="static"),
+                "linux-x64": ResolvedTargetCompat(linux_abi="glibc"),
+            },
+        )
+        self.assertNotIn("requires system glibc", formula)
+
     def test_macos_only_with_and_without_min_macos(self) -> None:
         cfg = _brew_config(["macos-arm64", "macos-x64"])
 

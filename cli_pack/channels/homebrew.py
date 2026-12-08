@@ -227,10 +227,44 @@ def _render_platform_blocks(
     return "\n\n".join(sections)
 
 
-def _render_install_body(config: PackConfig) -> str:
+def _render_glibc_guard(
+    config: PackConfig, compat_by_target: Mapping[str, ResolvedTargetCompat] | None
+) -> list[str]:
+    """Reject systems below the selected Linux binary's known glibc minimum."""
+    lines: list[str] = []
+    for target, cpu_check in (("linux-arm64", "arm?"), ("linux-x64", "intel?")):
+        if target not in config.package.targets:
+            continue
+        compat = _get_target_compat(config, target, compat_by_target)
+        if compat.linux_abi != "glibc" or compat.min_glibc is None:
+            continue
+        minimum = ".".join(map(str, compat.min_glibc))
+        lines.extend(
+            [
+                f"    if OS.linux? && Hardware::CPU.{cpu_check}",
+                "      compatible_glibc = begin",
+                '        require "os/linux/glibc"',
+                '        ldd = Utils.popen_read("/usr/bin/ldd", "--version")',
+                "        ldd.match?(/\\b(?:GNU libc|GLIBC)\\b/i) &&"
+                f'          OS::Linux::Glibc.system_version >= Version.new("{minimum}")',
+                "      rescue StandardError",
+                "        false",
+                "      end",
+                f'      odie "This binary requires system glibc {minimum} or later" '
+                "unless compatible_glibc",
+                "    end",
+            ]
+        )
+    return lines
+
+
+def _render_install_body(
+    config: PackConfig, compat_by_target: Mapping[str, ResolvedTargetCompat] | None
+) -> str:
     binary = _escape_ruby_string(config.package.binary)
+    guard = _render_glibc_guard(config, compat_by_target)
     if not config.package.extra_binaries:
-        return f'    bin.install "{binary}"'
+        return "\n".join([*guard, f'    bin.install "{binary}"'])
 
     all_bins = ", ".join(
         f'"{_escape_ruby_string(name)}"'
@@ -238,6 +272,7 @@ def _render_install_body(config: PackConfig) -> str:
     )
     return "\n".join(
         [
+            *guard,
             f"    libexec.install {all_bins}",
             f'    bin.install_symlink libexec/"{binary}"',
         ]
@@ -271,7 +306,7 @@ def render_formula(
         "PLATFORM_BLOCKS": _render_platform_blocks(
             config, tag, sums, compat_by_target=compat_by_target
         ),
-        "INSTALL_BODY": _render_install_body(config),
+        "INSTALL_BODY": _render_install_body(config, compat_by_target),
         "TEST_HELP_MATCH": _escape_ruby_string(config.homebrew.test_help_match),
         "BINARY": _escape_ruby_string(config.package.binary),
     }
