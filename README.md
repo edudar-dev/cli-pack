@@ -148,7 +148,7 @@ min_version = "10.0"
 Resolved compatibility flows automatically across release channels:
 
 - **`prepare-release` & `release-meta.json`**: Inspects all target archives once and writes `release-meta.json` alongside `SHA256SUMS.txt`. Standalone installers are **target-gated**: `install.sh` is generated only when Unix targets (`macos-*` or `linux-*`) are configured, and `install.ps1` is generated only when Windows targets (`windows-*`) are configured.
-- **`publish-homebrew`**: Downloads `release-meta.json` from the GitHub Release (falling back to `[platform.*]` config for older releases without it) to emit accurate `depends_on :macos`, `depends_on macos: :<codename>`, `depends_on :linux`, and `depends_on arch:` guards.
+- **`publish-homebrew`**: Downloads `release-meta.json` from the GitHub Release (downloading checksum-verified archives and inspecting all configured binaries for older releases without it) to emit accurate `depends_on :macos`, `depends_on macos: :<codename>`, `depends_on :linux`, and `depends_on arch:` guards.
 - **`publish-pypi`**: Emits accurate `macosx_*`, `manylinux_*`, `musllinux_*`, and `win_*` wheel tags.
 - **`publish-homebrew`**: Rejects installation on Linux when a known target-specific glibc minimum is not met by the system glibc.
 - **`publish-npm`**: Sets Linux `libc` (`"glibc"` / `"musl"`, omitted for `"static"`) and target-scoped runtime checks in the launcher.

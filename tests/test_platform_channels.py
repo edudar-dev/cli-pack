@@ -1,9 +1,12 @@
 """Unit tests for platform-aware PyPI wheels and npm packages/launcher."""
 
+import dataclasses
+import io
 import json
 import shutil
 import struct
 import subprocess
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -17,6 +20,7 @@ from cli_pack.channels.pypi import build_wheel, resolve_pypi_platform_tag
 from cli_pack.cli import main as cli_main
 from cli_pack.compat import CompatibilityError, ReleaseMeta, ResolvedTargetCompat
 from cli_pack.config import parse_config_text
+from cli_pack.release import ReleaseError
 from cli_pack.smoke import SmokeError, run_smoke_tests
 
 
@@ -587,7 +591,83 @@ class HomebrewFormulaGuardTests(unittest.TestCase):
             )
         self.assertIn("MACOS_CODENAMES", str(ctx.exception))
 
-    def test_publish_homebrew_uses_release_meta_and_falls_back_to_config(self) -> None:
+    def test_legacy_archive_inspects_sidecar_floor(self) -> None:
+        cfg = _brew_config(["macos-arm64"])
+        cfg = dataclasses.replace(
+            cfg, package=dataclasses.replace(cfg.package, extra_binaries=("sidecar",))
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "demo-macos-arm64.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                for name, version in ((cfg.package.binary, (12, 0, 0)), ("sidecar", (14, 0, 0))):
+                    data = _build_macho_64(0x0100000C, version)
+                    member = tarfile.TarInfo(name)
+                    member.size = len(data)
+                    tf.addfile(member, io.BytesIO(data))
+            with (
+                mock.patch(
+                    "cli_pack.channels.homebrew.download_release_checksums", return_value=_BREW_SUMS
+                ),
+                mock.patch("cli_pack.channels.homebrew.download_release_meta", return_value=None),
+                mock.patch(
+                    "cli_pack.channels.homebrew.download_release_assets",
+                    return_value=({"macos-arm64": archive}, _BREW_SUMS),
+                ),
+                mock.patch("builtins.print") as printed,
+            ):
+                publish_homebrew(cfg, "v1.0.0", dry_run=True)
+            self.assertIn("depends_on macos: :sonoma", printed.call_args_list[1].args[0])
+
+    def test_legacy_archive_enforces_configured_floor(self) -> None:
+        cfg = _brew_config(["macos-arm64"], extra_toml='[platform.macos]\nmin_version = "12"\n')
+        cfg = dataclasses.replace(
+            cfg, package=dataclasses.replace(cfg.package, extra_binaries=("sidecar",))
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "demo-macos-arm64.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                for name, version in ((cfg.package.binary, (12, 0, 0)), ("sidecar", (14, 0, 0))):
+                    data = _build_macho_64(0x0100000C, version)
+                    member = tarfile.TarInfo(name)
+                    member.size = len(data)
+                    tf.addfile(member, io.BytesIO(data))
+            with (
+                mock.patch(
+                    "cli_pack.channels.homebrew.download_release_checksums", return_value=_BREW_SUMS
+                ),
+                mock.patch("cli_pack.channels.homebrew.download_release_meta", return_value=None),
+                mock.patch(
+                    "cli_pack.channels.homebrew.download_release_assets",
+                    return_value=({"macos-arm64": archive}, _BREW_SUMS),
+                ),
+                mock.patch("builtins.print"),
+            ):
+                with self.assertRaises(CompatibilityError):
+                    publish_homebrew(cfg, "v1.0.0", dry_run=True)
+
+    def test_bad_archive_checksum_prevents_tap_clone(self) -> None:
+        cfg = _brew_config(["macos-arm64"])
+
+        def fake_download(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            dest = Path(cmd[cmd.index("--dir") + 1])
+            name = "demo-v1.0.0-macos-arm64.tar.gz"
+            (dest / name).write_bytes(b"bad archive")
+            (dest / "SHA256SUMS.txt").write_text(f"{'0' * 64}  {name}\n")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with (
+            mock.patch(
+                "cli_pack.channels.homebrew.download_release_checksums", return_value=_BREW_SUMS
+            ),
+            mock.patch("cli_pack.channels.homebrew.download_release_meta", return_value=None),
+            mock.patch("cli_pack.release.subprocess.run", side_effect=fake_download),
+            mock.patch("cli_pack.channels.homebrew._run") as run,
+        ):
+            with self.assertRaisesRegex(ReleaseError, "SHA-256 mismatch"):
+                publish_homebrew(cfg, "v1.0.0")
+        run.assert_not_called()
+
+    def test_publish_homebrew_uses_release_meta(self) -> None:
         cfg = _brew_config(
             ["macos-arm64", "macos-x64", "linux-x64"],
             extra_toml='[platform.macos]\nmin_version = "12"\n',
@@ -611,25 +691,12 @@ class HomebrewFormulaGuardTests(unittest.TestCase):
                 return_value=meta,
             ),
             mock.patch("builtins.print") as print_mock,
+            mock.patch("cli_pack.channels.homebrew.download_release_assets") as downloads,
         ):
             publish_homebrew(cfg, "v1.0.0", dry_run=True)  # type: ignore[arg-type]
+        downloads.assert_not_called()
         printed_formula = print_mock.call_args_list[1].args[0]
         self.assertIn("depends_on macos: :sonoma", printed_formula)
-
-        with (
-            mock.patch(
-                "cli_pack.channels.homebrew.download_release_checksums",
-                return_value=_BREW_SUMS,
-            ),
-            mock.patch(
-                "cli_pack.channels.homebrew.download_release_meta",
-                return_value=None,
-            ),
-            mock.patch("builtins.print") as print_mock,
-        ):
-            publish_homebrew(cfg, "v1.0.0", dry_run=True)  # type: ignore[arg-type]
-        fallback_formula = print_mock.call_args_list[1].args[0]
-        self.assertIn("depends_on macos: :monterey", fallback_formula)
 
 
 class SmokeTestGuardrailTests(unittest.TestCase):

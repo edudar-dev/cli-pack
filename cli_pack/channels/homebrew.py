@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from importlib import resources
 from pathlib import Path
 
+from cli_pack.binary import inspect_target_binaries
 from cli_pack.compat import (
     MACOS_CODENAMES,
     ResolvedTargetCompat,
@@ -17,7 +18,10 @@ from cli_pack.compat import (
 )
 from cli_pack.config import PackConfig
 from cli_pack.release import (
+    download_release_assets,
     download_release_checksums,
+    extract_archive,
+    find_extracted_binary,
     normalize_tag,
     normalize_version,
 )
@@ -343,9 +347,17 @@ def publish_homebrew(
         if meta is not None:
             compat_by_target: dict[str, ResolvedTargetCompat] = dict(meta.targets)
         else:
-            compat_by_target = {
-                target: resolve_target_compat(config, target) for target in config.package.targets
-            }
+            archives, sums = download_release_assets(config, normalized_tag, release_dir)
+            compat_by_target = {}
+            for target, archive in archives.items():
+                spec = get_target_spec(target)
+                extracted = extract_archive(archive, tmp_dir / "extract" / target)
+                binaries = {
+                    name: find_extracted_binary(extracted, name, spec)
+                    for name in (config.package.binary, *config.package.extra_binaries)
+                }
+                inspected = inspect_target_binaries(binaries, spec)
+                compat_by_target[target] = resolve_target_compat(config, target, inspected)
         formula_text = render_formula(
             config,
             normalized_tag,

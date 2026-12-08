@@ -103,7 +103,7 @@ class HomebrewTests(unittest.TestCase):
             ),
             mock.patch(
                 "cli_pack.channels.homebrew.download_release_meta",
-                return_value=None,
+                return_value=mock.Mock(targets={}),
             ),
         ):
             result = publish_homebrew(config, "v0.4.1", dry_run=True)
@@ -130,7 +130,7 @@ class HomebrewTests(unittest.TestCase):
             ),
             mock.patch(
                 "cli_pack.channels.homebrew.download_release_meta",
-                return_value=None,
+                return_value=mock.Mock(targets={}),
             ),
             mock.patch("cli_pack.channels.homebrew.subprocess.run", side_effect=fake_run),
         ):
