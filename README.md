@@ -222,6 +222,69 @@ jobs:
           version: ${{ github.ref_name }}
 ```
 
+## Setting up a new project: the owner's manual steps
+
+These need the account owner, because they involve a sign-in, a two-factor approval or a
+token. Everything else (`packaging.toml`, workflows, the tap repository, repository
+variables) can be done with `gh` or by a coding agent. Variable names such as
+`PUBLISH_NPM` are the convention for gating the calling workflow's jobs; `cli-pack` does
+not read them.
+
+| Channel | Owner's step | When |
+| --- | --- | --- |
+| Homebrew | Create the `HOMEBREW_TAP_TOKEN` token | Before CI publishes |
+| npm | `npm login`, approve the first publish with 2FA | Once |
+| npm | Approve trusted publishing for every package | After the first publish |
+| PyPI | Add a pending trusted publisher | Before the first publish |
+
+### Homebrew
+
+Create a fine-grained GitHub token with write access to the contents of the tap repository
+only, then enter it at the prompt of:
+
+```bash
+gh secret set HOMEBREW_TAP_TOKEN --repo <owner>/<repo>
+```
+
+### npm
+
+A package must exist before it can have a trusted publisher, so the first version is
+published by hand:
+
+```bash
+npm login
+cli-pack publish-npm --from-release v0.1.0
+```
+
+`publish-npm` captures npm's output. With an authenticator app, pass `--otp <code>`. If npm
+asks for approval in the browser instead, the command fails with `EOTP` and the link is not
+usable; stage the packages and run `npm publish --access public` in each folder from your
+own terminal, platform packages first.
+
+Then trust the release workflow on the wrapper and on every platform package (npm 11.10 or
+newer), approving each in the browser:
+
+```bash
+npm trust github <package> --repo <owner>/<repo> --file release.yml --allow-publish
+```
+
+### PyPI
+
+No token or manual upload is needed. In
+[PyPI's publishing settings](https://pypi.org/manage/account/publishing/) add a pending
+publisher with the project name, repository owner and name, and workflow `release.yml`. It
+does not reserve the name until the first publish succeeds.
+
+Call `pypa/gh-action-pypi-publish` from the workflow itself: it fails inside another
+composite action. Run `publish-pypi` with `dry-run: "true"` to build the wheels, then
+upload `${{ runner.temp }}/cli-pack-wheels`.
+
+### Releases that already exist
+
+A tag push publishes only that tag. To publish an earlier release to a channel added later,
+give the release workflow a `workflow_dispatch` input that names the tag and runs only the
+channel job.
+
 ## Development
 
 Install Ruby to run the generated Homebrew formula tests, then run linting, formatting checks, and
