@@ -202,7 +202,7 @@ jobs:
       id-token: write # Required for PyPI / npm OIDC Trusted Publishing
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Publish to PyPI
         uses: edudar/cli-pack/actions/publish-pypi@main
