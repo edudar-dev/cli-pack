@@ -1,6 +1,7 @@
 """npm platform + wrapper staging and publishing for standalone binaries."""
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -43,6 +44,15 @@ NPM_PLATFORMS: dict[str, NpmPlatformSpec] = {
 
 class NpmError(RuntimeError):
     """Raised when npm staging or publishing fails."""
+
+
+class NpmVersionExistsError(NpmError):
+    """Raised when npm refuses to publish over a version the registry has already had."""
+
+
+# npm 8 and 9 prefix error lines with "npm ERR!", later releases with "npm error".
+_NOT_FOUND_LINE = re.compile(r"^npm (?:error|ERR!) code E404\s*$", re.MULTILINE)
+_VERSION_EXISTS_MESSAGE = "cannot publish over the previously published version"
 
 
 def _load_launcher_template() -> str:
@@ -220,6 +230,23 @@ def stage_npm_packages(
     return platform_dirs, wrapper_dir
 
 
+def _run_npm(args: Sequence[str], pkg_dir: Path) -> subprocess.CompletedProcess[str]:
+    if shutil.which("npm") is None:
+        raise NpmError("npm CLI is required to publish packages")
+    return subprocess.run(["npm", *args], cwd=pkg_dir, capture_output=True, text=True, check=False)
+
+
+def _is_on_registry(pkg_dir: Path, spec: str) -> bool:
+    """Whether the registry lists spec (name@version); only a definite not-found means no."""
+    result = _run_npm(["view", spec, "version", "--prefer-online"], pkg_dir)
+    if result.returncode == 0 and result.stdout.strip():
+        return True
+    if result.returncode != 0 and _NOT_FOUND_LINE.search(result.stderr):
+        return False
+    detail = result.stderr.strip() or result.stdout.strip() or "no output"
+    raise NpmError(f"cannot tell whether {spec} is published: {detail}")
+
+
 def _run_npm_publish(
     pkg_dir: Path,
     *,
@@ -237,13 +264,32 @@ def _run_npm_publish(
         print(f"[dry-run] ({pkg_name}) {' '.join(cmd)}")
         return
 
-    if shutil.which("npm") is None:
-        raise NpmError("npm CLI is required to publish packages")
-
-    result = subprocess.run(cmd, cwd=pkg_dir, capture_output=True, text=True, check=False)
+    result = _run_npm(cmd[1:], pkg_dir)
     if result.returncode != 0:
         detail = result.stderr.strip() or result.stdout.strip()
-        raise NpmError(f"npm publish failed in {pkg_dir}: {detail}")
+        error = NpmVersionExistsError if _VERSION_EXISTS_MESSAGE in detail else NpmError
+        raise error(f"npm publish failed in {pkg_dir}: {detail}")
+
+
+def _publish_if_missing(
+    pkg_dir: Path,
+    *,
+    dist_tag: str | None,
+    otp: str | None,
+    dry_run: bool,
+) -> str:
+    """Publish the package staged in pkg_dir unless its version is out; return its name."""
+    manifest = json.loads((pkg_dir / "package.json").read_text(encoding="utf-8"))
+    spec = f"{manifest['name']}@{manifest['version']}"
+    if not dry_run and _is_on_registry(pkg_dir, spec):
+        print(f"skipping {spec}: already on the npm registry")
+    else:
+        try:
+            _run_npm_publish(pkg_dir, dist_tag=dist_tag, otp=otp, dry_run=dry_run)
+        except NpmVersionExistsError:
+            # The registry can take minutes to list a new version.
+            print(f"skipping {spec}: npm refused to publish over it")
+    return manifest["name"]
 
 
 def publish_npm(
@@ -255,7 +301,11 @@ def publish_npm(
     dry_run: bool = False,
     docs_dir: Path | None = None,
 ) -> list[str]:
-    """Download release assets, stage npm packages, and publish platforms then wrapper."""
+    """Download release assets, stage npm packages, and publish platforms then wrapper.
+
+    Versions already on the registry are skipped, so a partial publish can be re-run.
+    Returns the names of all the release's packages, including skipped ones.
+    """
     if config.npm is None:
         raise NpmError("[npm] is not enabled in packaging.toml")
 
@@ -282,10 +332,8 @@ def publish_npm(
             docs_dir=docs_dir,
         )
 
-        published: list[str] = []
         # Always publish platform packages before the wrapper package.
-        for pkg_dir in [*platform_dirs, wrapper_dir]:
-            _run_npm_publish(pkg_dir, dist_tag=dist_tag, otp=otp, dry_run=dry_run)
-            pkg_name = json.loads((pkg_dir / "package.json").read_text(encoding="utf-8"))["name"]
-            published.append(pkg_name)
-        return published
+        return [
+            _publish_if_missing(pkg_dir, dist_tag=dist_tag, otp=otp, dry_run=dry_run)
+            for pkg_dir in [*platform_dirs, wrapper_dir]
+        ]

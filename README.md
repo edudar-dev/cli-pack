@@ -178,7 +178,7 @@ All commands accept `-c` / `--config <path>` (defaults to `packaging.toml`).
 - `cli-pack smoke-test --binary <path> [--extra-binary <name>=<path> ...]` — Inspect binary compatibility, enforce `[platform.*]` guardrails, and run npm launcher, PEP 427 wheel, and `install.sh` (when Unix targets are configured) smoke tests.
 - `cli-pack prepare-release --assets-dir <dir> --version <tag>` — Inspect release archives and write `SHA256SUMS.txt`, `release-meta.json`, and target-gated installers (`install.sh` for Unix targets, `install.ps1` for Windows targets) into `--assets-dir`.
 - `cli-pack publish-pypi --from-release <tag> [--build-only <dir>] [--repository <name>] [--dry-run]` — Build PEP 427 wheels from a GitHub Release and upload via `twine` (unless `--build-only` or `--dry-run` is set).
-- `cli-pack publish-npm --from-release <tag> [--tag <dist-tag>] [--otp <code>] [--dry-run]` — Stage platform and wrapper npm packages from a GitHub Release and publish via `npm`.
+- `cli-pack publish-npm --from-release <tag> [--tag <dist-tag>] [--otp <code>] [--dry-run]` — Stage platform and wrapper npm packages from a GitHub Release and publish via `npm`. Versions already on the registry are skipped, so after a partial publish, run it again.
 - `cli-pack publish-homebrew --from-release <tag> [--dry-run]` — Render and push `Formula/<name>.rb` to the configured Homebrew tap (uses `HOMEBREW_TAP_TOKEN` when set).
 - `cli-pack publish --from-release <tag> [--only <channel> ...] [--skip-npm] [--skip-pypi] [--skip-homebrew] [--dry-run]` — Run enabled publishers (`npm`, `pypi`, `homebrew`) in order.
 
