@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          - { name: Linux x64, runner: ubuntu-26.04 }
+          - { name: Linux x64, runner: ubuntu-latest }
           - { name: Linux arm64, runner: ubuntu-26.04-arm }
           - { name: macOS arm64, runner: macos-latest }
-          - { name: Windows x64, runner: windows-2025 }
+          - { name: Windows x64, runner: windows-latest }
         python-version: ["3.11", "3.13"]
 
     steps:
@@ -49,10 +49,10 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          - { name: Linux x64, runner: ubuntu-26.04 }
+          - { name: Linux x64, runner: ubuntu-latest }
           - { name: Linux arm64, runner: ubuntu-26.04-arm }
           - { name: macOS arm64, runner: macos-latest }
-          - { name: Windows x64, runner: windows-2025 }
+          - { name: Windows x64, runner: windows-latest }
 
     steps:
       - uses: actions/checkout@v4
