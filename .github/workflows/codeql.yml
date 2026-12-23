@@ -1,0 +1,88 @@
+# CodeQL (advanced setup): analyzes the default branch daily and on manual dispatch only,
+# so pushes and pull requests don't wait on it.
+# A scheduled run skips the analysis when the branch hasn't moved since the last
+# successful run of this workflow; a manual run always analyzes.
+# Default setup must stay off (Settings > Code security > CodeQL analysis): GitHub
+# rejects advanced uploads while it is on.
+
+name: CodeQL
+
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: Check for changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      analyze: ${{ steps.compare.outputs.analyze }}
+    steps:
+      # A run that skipped is a success at the same commit as the run before it, so the
+      # latest success always names the last analyzed commit. A failed analysis is not a
+      # success, so the next scheduled run tries again.
+      - name: Compare with the last successful run
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" != "schedule" ]]; then
+            echo "Manual run: analyzing $GITHUB_SHA."
+            echo "analyze=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last_sha=$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/codeql.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')
+          if [[ "$last_sha" == "$GITHUB_SHA" ]]; then
+            echo "$GITHUB_REF_NAME is still at $GITHUB_SHA, already analyzed: skipping."
+            echo "analyze=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$GITHUB_REF_NAME moved from ${last_sha:-no successful run} to $GITHUB_SHA: analyzing."
+            echo "analyze=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: changes
+    if: needs.changes.outputs.analyze == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+            runner: ubuntu-24.04
+          - language: javascript-typescript
+            build-mode: none
+            runner: ubuntu-24.04
+          - language: python
+            build-mode: none
+            runner: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
