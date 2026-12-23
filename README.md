@@ -295,3 +295,7 @@ ruff check .
 ruff format --check .
 python -m unittest discover -s tests -v
 ```
+
+CodeQL (`.github/workflows/codeql.yml`) analyzes `actions`, `javascript-typescript`, and
+`python` on `main` daily and on manual dispatch, not on pushes or pull requests. A scheduled
+run skips the analysis when `main` has not moved since the last successful run.
